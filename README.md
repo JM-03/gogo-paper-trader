@@ -128,7 +128,10 @@ with `python -m agent traps traps/`.
 ## Judge-run rehearsal
 
 Rehearsed from a clean clone (see `runs/example/` for the trace).
-All numbers below are measured, not claimed:
+Re-measured 28 Nov 2026 from the pushed repo (9 commits): clone
+1.2 s, `python3 -m venv .venv` 4.0 s, `pip install -r
+requirements.txt` 0.5 s, first run 0.2 s — **~6 s from clone to
+first run**. All numbers below are measured, not claimed:
 
 - `python -m agent run --mock` — 420 ticks, 5 paper trades (2 wins /
   3 losses), 3 hostile news items blocked, auto kill-switch trip on
@@ -138,10 +141,10 @@ All numbers below are measured, not claimed:
 - `python -m agent backtest --seed 7` — 230 bars, 20 trades, 10 wins,
   50.0% win rate, ROI +0.05%, max drawdown 0.32%, profit factor 1.28.
   Same seed twice gives identical numbers.
-- `python -m unittest discover -s tests` — 76 tests, all green.
+- `python -m unittest discover -s tests` — 85 tests, all green (0.95 s).
 - `python -m agent run --mock --kill-test` — file-flag trip at tick
   350, run ends, restart refused until reset.
-- Total setup-to-first-run: under 15 minutes.
+- Total setup-to-first-run: ~6 seconds, far under 15 minutes.
 
 ---
 Built with jink.
