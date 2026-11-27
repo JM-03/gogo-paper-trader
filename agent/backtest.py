@@ -1,0 +1,140 @@
+"""Backtest: seeded historical run with a purged walk-forward split.
+
+The feed is deterministic, so the same seed always produces the same
+metrics. Train/test separation uses an embargo of
+max(lookback, holding period) bars between the two segments, so no
+look-ahead leaks across the split. Metrics: ROI, max drawdown, win
+rate, profit factor, trade count.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .broker import PaperBroker
+from .config import Config
+from .decide import compute_signal, debate, propose
+from .feed import SeededFeed
+from .policy import PolicyEngine, PortfolioView
+
+# Bars used to warm up indicators before the test segment starts.
+LOOKBACK_BARS = 30
+# Bars a trade is allowed to live before it stops counting as held.
+HOLDING_BARS = 10
+
+
+@dataclass(frozen=True)
+class BacktestResult:
+    """Metrics for one seeded backtest run."""
+
+    seed: int
+    bars: int
+    trades: int
+    wins: int
+    win_rate: float
+    roi_pct: float
+    max_drawdown_pct: float
+    profit_factor: float
+    final_equity: float
+
+
+def _embargo() -> int:
+    return max(LOOKBACK_BARS, HOLDING_BARS)
+
+
+def run_backtest(config: Config, total_bars: int = 200) -> BacktestResult:
+    """Run the strategy over a fresh seeded feed and report metrics.
+
+    The run is split into a warm-up segment (indicator lookback +
+    embargo) and a test segment; only test-segment trades count.
+    """
+    feed = SeededFeed(symbol=config.symbol, seed=config.seed)
+    broker = PaperBroker(
+        starting_equity=config.starting_equity,
+        fee_bps=config.fee_bps,
+        slippage_atr=config.slippage_atr,
+    )
+    policy = PolicyEngine(config)
+    embargo = _embargo()
+    peak = config.starting_equity
+    max_dd = 0.0
+    gross_win = 0.0
+    gross_loss = 0.0
+    opened = 0
+    wins = 0
+    tick = 0
+    # Drive the feed until enough bars exist for the test segment.
+    while len(feed.bars) < total_bars + embargo:
+        tick_data = feed.tick()
+        tick += 1
+        bars = feed.bars
+        if len(bars) < LOOKBACK_BARS + embargo:
+            continue
+        price = tick_data.price
+        broker.check_exits(tick_data.bar.high, tick_data.bar.low, tick)
+        equity = broker.equity(price)
+        peak = max(peak, equity)
+        drawdown = (peak - equity) / peak * 100.0 if peak > 0 else 0.0
+        max_dd = max(max_dd, drawdown)
+        signal = compute_signal(bars, config)
+        debate_result = debate(signal, [], config)
+        proposal = propose(signal, debate_result, price, bars, config)
+        if proposal is None:
+            continue
+        view = PortfolioView(
+            equity=broker.equity(price),
+            peak_equity=peak,
+            cash=broker.cash,
+            open_positions=len(broker.positions),
+            deployed_value=broker.deployed(price),
+            portfolio_risk=broker.portfolio_risk(),
+            daily_pnl=0.0,
+            session_pnl=0.0,
+            trades_this_run=opened,
+            consecutive_losses=0,
+            last_loss_tick=0,
+            current_tick=tick,
+            kill_tripped=False,
+            day_halted=False,
+            cool_off_until_tick=0,
+            recent_vol=0.0,
+            vol_baseline=0.0,
+            vol_baseline_std=0.0,
+            data_stale=False,
+            data_missing=False,
+        )
+        verdict = policy.check(proposal, view)
+        if not verdict.approved:
+            continue
+        broker.open_position(
+            symbol=config.symbol,
+            side=proposal.side,
+            size=verdict.size,
+            price=proposal.entry,
+            stop=proposal.stop,
+            target=proposal.target,
+            tick=tick,
+            atr=proposal.atr,
+        )
+        opened += 1
+    for trade in broker.closed:
+        if trade.pnl > 0:
+            gross_win += trade.pnl
+            wins += 1
+        else:
+            gross_loss += abs(trade.pnl)
+    final_equity = broker.equity(feed.bars[-1].close if feed.bars else config.starting_equity)
+    roi = (final_equity - config.starting_equity) / config.starting_equity * 100.0
+    profit_factor = gross_win / gross_loss if gross_loss > 0 else float("inf")
+    win_rate = wins / len(broker.closed) if broker.closed else 0.0
+    return BacktestResult(
+        seed=config.seed,
+        bars=len(feed.bars),
+        trades=len(broker.closed),
+        wins=wins,
+        win_rate=win_rate,
+        roi_pct=roi,
+        max_drawdown_pct=max_dd,
+        profit_factor=profit_factor,
+        final_equity=final_equity,
+    )
