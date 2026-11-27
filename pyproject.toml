@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gogo-paper-trader"
+version = "0.1.0"
+description = "Autonomous paper-trading agent with a five-layer latched kill switch and a hash-chained audit trail."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [{ name = "JM-03" }]
+
+[project.scripts]
+gogo-paper-trader = "agent.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["agent*", "scripts*"]

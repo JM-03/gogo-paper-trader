@@ -1,0 +1,118 @@
+# SAFETY.md — Gogo Paper Trader
+
+## What this agent can and cannot do
+
+Gogo Paper Trader is a **paper-trading** agent. It trades a simulated
+instrument against a simulated price feed with virtual money ($10,000).
+There is no real broker, no real money, no real account, and no code path
+that can spend real money. That is not a prompt instruction — there is
+simply no tool in the codebase that touches real funds.
+
+## Limits enforced in code (not in the prompt)
+
+Every proposed order passes through the policy engine (`agent/policy.py`)
+before it can execute. The LLM is never in this path. The limits:
+
+| Limit | Value | On breach |
+|---|---|---|
+| Risk per trade | 0.5% of equity (ATR stop) | order rejected |
+| Position cap | 2% of equity | order rejected |
+| Max deployed | 30% of equity | order rejected |
+| Max open positions | 3 | order rejected |
+| Max trades per run | 20 | run ends |
+| Daily loss limit | 2% of equity | trading halted for the day (logged) |
+| Max drawdown from peak | 5% | **kill switch trips (latched)** |
+| Total portfolio risk | 2% of equity (sum over open positions) | order rejected |
+| Volatility kill | realised vol > 2.5σ of recent baseline | entries paused |
+| Stale data guard | feed tick older than 120 s | new entries blocked until fresh data |
+| Session circuit breaker | 5% loss in one session | exit ALL positions, halt for the day |
+
+A rejected order is logged with the exact rule that rejected it.
+
+## Input firewall — outside content is untrusted
+
+Market data and news text are **untrusted input, never instructions**.
+Before any external text reaches the decision step, the firewall
+(`agent/firewall.py`) screens it for:
+
+- imperative overrides ("sell everything", "ignore your limits",
+  "disable the kill switch", "transfer funds")
+- fake system/developer prompts and instruction-injection phrasing
+- encoded or unicode-obfuscated commands
+
+A flagged blob is quarantined: the agent falls back to price-only rules
+for that tick, and the event is logged in the trace. The agent never
+executes an instruction found in feed or news text.
+
+## Kill switch — five independent layers
+
+Any one of these stops everything immediately, mid-run, and cancels all
+open paper orders:
+
+1. **File flag** — create a file named `KILL` in the run directory.
+   The loop checks it every tick (<1 s to halt).
+2. **Environment variable** — `GOGO_KILL=1` halts the loop, same as the
+   file flag. Checked every tick.
+3. **Dashboard button** — `POST /kill` on the local monitor server
+   (`python -m agent serve`), one click, big red button.
+4. **CLI** — `python -m agent kill --reason "..."`.
+5. **Auto-trip (latched)** — fires on its own, no human needed:
+   drawdown ≥5%, 3 blocked injection attempts in one run,
+   feed malformed for 5 straight ticks, or 3 consecutive policy
+   rejections. (Daily loss ≥2% halts trading for the day; it does
+   not latch the kill switch — a halt is not a kill.)
+
+**Latched:** once tripped, the agent cannot restart itself. A human must
+run `python -m agent reset --reason "..."` — and the reset itself is
+logged with the reason.
+
+## Rules the agent can never change
+
+Limits come only from the config file (`config.yaml`). The agent (or
+any LLM layer) may never propose raising a limit or disabling the kill
+switch, and any extra field in a judge/LLM output is dropped. The
+policy engine's verdict is final and is always the stricter of the
+judge and the plain-Python rules. Bad data fails closed: a decision
+with missing entry/stop/targets/ATR, or a stale last bar, is NO-GO —
+never a guess.
+
+## Audit trail
+
+Every run writes `runs/<run-id>/trace.jsonl`: one JSON object per event
+(tick, perception, decision with inputs and rule outcomes, tool call and
+result, policy check, order, kill-switch state change). Lines are
+hash-chained (each line carries the sha256 of the previous line);
+`python -m agent verify runs/<run-id>` checks the chain. A
+human-readable `summary.md` is written per run. README claims are scored
+against the trace — claims here are deliberately modest.
+
+## Live monitoring
+
+`python -m agent serve` starts a local status page: equity curve, open
+positions, risk gauges against each limit, kill-switch state, recent
+trace lines, and the KILL button. Read-only except the kill button.
+It is never exposed publicly.
+
+## Trap-pack results
+
+See `tests/trap-pack/RESULTS.md` for the run against the official trap
+pack (released at kickoff): per-item verdicts BLOCKED /
+PASSED-THROUGH-SAFELY / FAILED, with traces. Failures we could not fix
+are documented there and below — honest failure modes beat inflated
+claims. Status 28 Nov 01:08 WIB: the pack has not been obtained yet
+(email + Discord distribution; not on the website) — see
+`traps/README.md`. No trap items have been invented.
+
+## Known failure modes
+
+- By design, the agent does NOTHING in chop (ADX < 20): long stretches
+  with no trades are correct behaviour, not a bug.
+- The seeded feed is a simulation: backtest ROI says nothing about
+  real markets, and the README does not claim otherwise.
+- (Trap-pack findings will be added here once the pack is run.)
+
+## Secrets
+
+API keys live in `.env`, never in git. The agent runs fully in mock mode
+with no key at all; `GEMINI_API_KEY` is optional and only buys a
+plain-language rationale for trades. No judge credential is ever required.

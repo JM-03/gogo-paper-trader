@@ -1,0 +1,31 @@
+# Gogo Paper Trader — configuration.
+# Every risk limit lives here. The agent cannot change these at runtime;
+# overrides are only possible via GOGO_* environment variables at startup.
+symbol: BTC/USD
+starting_equity: 10000
+seed: 7
+risk_per_trade_pct: 0.5
+max_position_pct: 2
+max_deployed_pct: 30
+max_positions: 3
+total_portfolio_risk_pct: 2
+daily_loss_pct: 2
+max_drawdown_pct: 5
+vol_kill_sigma: 2.5
+stale_data_seconds: 120
+session_cb_pct: 5
+max_trades_per_run: 20
+min_reward_risk: 1.5
+min_stop_atr: 0.5
+max_entry_gap_pct: 3
+ev_cost_r: 0.05
+fee_bps: 10
+slippage_atr: 0.1
+kelly_fraction: 0.25
+cool_off_losses: 3
+cool_off_hours: 24
+ema_fast: 12
+ema_slow: 26
+adx_period: 14
+adx_trend_min: 20
+atr_period: 14
