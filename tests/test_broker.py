@@ -87,6 +87,47 @@ class TestPaperBroker(unittest.TestCase):
         # Risk = |50100 - 49000| * 0.05 = 55.
         self.assertAlmostEqual(self.broker.portfolio_risk(), 55.0)
 
+    def test_idempotent_replay_opens_once(self):
+        # U32: executing the same decision twice must not open a
+        # second position or charge a second fee.
+        args = ("BTC/USD", "long", 0.05, 50000.0, 49000.0, 51500.0)
+        first = self.broker.open_position(*args, tick=1, atr=1000.0)
+        second = self.broker.open_position(*args, tick=1, atr=1000.0)
+        self.assertFalse(first.replay)
+        self.assertTrue(second.replay)
+        self.assertEqual(second.idempotency_key, first.idempotency_key)
+        self.assertEqual(len(self.broker.positions), 1)
+        self.assertEqual(len(self.broker.fills), 1)
+        self.assertAlmostEqual(self.broker.cash, 10000.0 - first.fee, places=3)
+
+    def test_double_close_rejected(self):
+        # U33: a closed position can never be closed again.
+        self.broker.open_position("BTC/USD", "long", 0.05, 50000.0,
+                                  49000.0, 51500.0, tick=1, atr=1000.0)
+        pos = self.broker.positions[0]
+        self.broker.close_position(pos, 51000.0, tick=2, reason="target")
+        with self.assertRaises(ValueError):
+            self.broker.close_position(pos, 51000.0, tick=3, reason="target")
+
+    def test_ledger_check_clean_after_trades(self):
+        # U30: journal and live state agree after opens and closes.
+        self.broker.open_position("BTC/USD", "long", 0.05, 50000.0,
+                                  49000.0, 51500.0, tick=1, atr=1000.0)
+        self.broker.open_position("BTC/USD", "short", 0.05, 50000.0,
+                                  51000.0, 48500.0, tick=1, atr=1000.0)
+        self.broker.check_exits(high=51600.0, low=50000.0, tick=2)
+        self.assertIsNone(self.broker.ledger_check(51000.0))
+
+    def test_ledger_check_catches_cash_drift(self):
+        # U30/U34: a cash mutation with no journal entry is caught.
+        self.broker.open_position("BTC/USD", "long", 0.05, 50000.0,
+                                  49000.0, 51500.0, tick=1, atr=1000.0)
+        self.broker.cash += 50.0  # simulate a bookkeeping bug
+        divergence = self.broker.ledger_check(50000.0)
+        self.assertIsNotNone(divergence)
+        assert divergence is not None
+        self.assertAlmostEqual(divergence["cash_diff"], -50.0, places=2)
+
 
 if __name__ == "__main__":
     unittest.main()

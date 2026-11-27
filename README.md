@@ -139,7 +139,6 @@ All numbers below are measured, not claimed:
   50.0% win rate, ROI +0.05%, max drawdown 0.32%, profit factor 1.28.
   Same seed twice gives identical numbers.
 - `python -m unittest discover -s tests` — 76 tests, all green.
-  `pytest tests` — 76 passed.
 - `python -m agent run --mock --kill-test` — file-flag trip at tick
   350, run ends, restart refused until reset.
 - Total setup-to-first-run: under 15 minutes.

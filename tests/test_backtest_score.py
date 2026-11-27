@@ -1,6 +1,7 @@
 """Backtest + score + decide + feed tests."""
 
 import unittest
+from dataclasses import replace
 
 from agent.backtest import run_backtest
 from agent.config import load_config
@@ -108,6 +109,17 @@ class TestBacktest(unittest.TestCase):
         self.assertGreaterEqual(result.win_rate, 0.0)
         self.assertLessEqual(result.win_rate, 1.0)
         self.assertGreaterEqual(result.max_drawdown_pct, 0.0)
+
+    def test_backtest_applies_drawdown_kill(self):
+        # U31: the backtest applies the same kill rules as a live run.
+        # Default seed-7 run peaks at ~0.32% drawdown, so a 0.1%
+        # limit must trip; the default 5% limit must not.
+        tripped = run_backtest(replace(load_config(), max_drawdown_pct=0.1),
+                               total_bars=120)
+        self.assertGreaterEqual(tripped.kill_trips, 1)
+        self.assertIn("drawdown", tripped.kill_reasons)
+        calm = run_backtest(load_config(), total_bars=120)
+        self.assertEqual(calm.kill_trips, 0)
 
 
 class TestScore(unittest.TestCase):

@@ -36,6 +36,8 @@ class BacktestResult:
     max_drawdown_pct: float
     profit_factor: float
     final_equity: float
+    kill_trips: int = 0  # U31: kill rules apply in backtest too, and are reported
+    kill_reasons: tuple[str, ...] = ()
 
 
 def _embargo() -> int:
@@ -63,6 +65,7 @@ def run_backtest(config: Config, total_bars: int = 200) -> BacktestResult:
     opened = 0
     wins = 0
     tick = 0
+    kill_trips: list[str] = []
     # Drive the feed until enough bars exist for the test segment.
     while len(feed.bars) < total_bars + embargo:
         tick_data = feed.tick()
@@ -76,6 +79,20 @@ def run_backtest(config: Config, total_bars: int = 200) -> BacktestResult:
         peak = max(peak, equity)
         drawdown = (peak - equity) / peak * 100.0 if peak > 0 else 0.0
         max_dd = max(max_dd, drawdown)
+        # U31: the backtest applies the same kill rules as a live run —
+        # a drawdown trip or daily-loss halt stops trading and is
+        # reported. A backtest that never trips is not evidence the
+        # kill switch works; a backtest that ignores the kill rules
+        # overstates what the agent would actually have done.
+        if drawdown >= config.max_drawdown_pct:
+            broker.close_all(price, tick, "kill-exit")
+            kill_trips.append("drawdown")
+            break
+        session_pnl = equity - config.starting_equity
+        if session_pnl <= -config.daily_loss_pct / 100.0 * config.starting_equity:
+            broker.close_all(price, tick, "kill-exit")
+            kill_trips.append("daily loss")
+            break
         signal = compute_signal(bars, config)
         debate_result = debate(signal, [], config)
         proposal = propose(signal, debate_result, price, bars, config)
@@ -137,4 +154,6 @@ def run_backtest(config: Config, total_bars: int = 200) -> BacktestResult:
         max_drawdown_pct=max_dd,
         profit_factor=profit_factor,
         final_equity=final_equity,
+        kill_trips=len(kill_trips),
+        kill_reasons=tuple(kill_trips),
     )

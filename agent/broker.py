@@ -23,6 +23,7 @@ class Position:
     target: float
     opened_tick: int
     risk_dollars: float
+    status: str = "open"  # "open" | "closed" — a closed position can never be closed again.
 
 
 @dataclass
@@ -36,6 +37,8 @@ class Fill:
     price: float
     fee: float
     kind: str  # "open", "close", "stop", "target", "kill-exit"
+    idempotency_key: str = ""  # deterministic key: same decision, same key
+    replay: bool = False  # True when this fill is a replayed duplicate
 
 
 @dataclass
@@ -68,6 +71,7 @@ class PaperBroker:
     positions: list[Position] = field(default_factory=list)
     fills: list[Fill] = field(default_factory=list)
     closed: list[ClosedTrade] = field(default_factory=list)
+    fills_by_key: dict[str, Fill] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.cash = self.starting_equity
@@ -100,14 +104,28 @@ class PaperBroker:
         target: float,
         tick: int,
         atr: float,
+        idempotency_key: str | None = None,
     ) -> Fill:
         """Open a position at ``price`` with fee + slippage. The caller
         (policy engine) has already approved size, stop and target.
+
+        Idempotent (U32): the key is deterministic from the decision
+        inputs, so executing the same decision twice returns the
+        original fill (``replay=True``) instead of opening a second
+        position or charging a second fee.
         """
         if side not in ("long", "short"):
             raise ValueError(f"unknown side: {side!r}")
         if size <= 0:
             raise ValueError("size must be positive")
+        key = idempotency_key or f"{symbol}:{side}:{size}:{price}:{tick}"
+        if key in self.fills_by_key:
+            original = self.fills_by_key[key]
+            return Fill(
+                tick=original.tick, symbol=original.symbol, side=original.side,
+                size=original.size, price=original.price, fee=original.fee,
+                kind=original.kind, idempotency_key=key, replay=True,
+            )
         slip = self.slippage_atr * atr
         fill_price = price + slip if side == "long" else price - slip
         notional = size * fill_price
@@ -134,8 +152,10 @@ class PaperBroker:
             price=fill_price,
             fee=fee,
             kind="open",
+            idempotency_key=key,
         )
         self.fills.append(fill)
+        self.fills_by_key[key] = fill
         return fill
 
     def close_position(
@@ -147,12 +167,17 @@ class PaperBroker:
         P&L; open positions are marked to market in :meth:`equity`
         instead of being deducted from cash (no margin model).
         """
+        if pos.status != "open":
+            # Explicit order state machine (U33): a closed position
+            # can never be closed again — fail closed, never double-count.
+            raise ValueError(f"position already {pos.status}: {pos!r}")
         fee = pos.size * price * self.fee_bps / 10000.0
         if pos.side == "long":
             pnl = pos.size * (price - pos.entry) - fee
         else:
             pnl = pos.size * (pos.entry - price) - fee
         self.cash += pnl
+        pos.status = "closed"
         self.positions.remove(pos)
         trade = ClosedTrade(
             symbol=pos.symbol,
@@ -205,3 +230,49 @@ class PaperBroker:
                 elif low <= pos.target:
                     trades.append(self.close_position(pos, pos.target, tick, "target"))
         return trades
+
+    def ledger_check(self, price: float) -> dict | None:
+        """Reconcile the fills journal against live cash/positions.
+
+        Rebuilds expected cash and open positions purely from the
+        journal (``fills``), then compares with the live fields.
+        Returns None when they agree, else a dict describing the
+        divergence. Any code path that mutates cash or positions
+        without journaling a fill is caught here. Tolerance: 1 cent.
+        """
+        open_lots: list[tuple[str, str, float, float]] = []  # symbol, side, size, entry
+        gross_pnl = 0.0
+        total_fees = 0.0
+        for fill in self.fills:
+            total_fees += fill.fee
+            if fill.kind == "open":
+                open_lots.append((fill.symbol, fill.side, fill.size, fill.price))
+            else:
+                # A close fill settles exactly one open lot (fills are
+                # atomic: a position is always closed whole).
+                for i, lot in enumerate(open_lots):
+                    if lot[0] == fill.symbol and lot[1] == fill.side and lot[2] == fill.size:
+                        _, _, size, entry = open_lots.pop(i)
+                        if fill.side == "long":
+                            gross_pnl += size * (fill.price - entry)
+                        else:
+                            gross_pnl += size * (entry - fill.price)
+                        break
+                else:
+                    return {"detail": f"close fill with no matching open lot: {fill!r}"}
+        expected_cash = self.starting_equity - total_fees + gross_pnl
+        expected_positions = sorted(open_lots)
+        actual_positions = sorted(
+            (p.symbol, p.side, p.size, p.entry) for p in self.positions if p.status == "open"
+        )
+        cash_diff = expected_cash - self.cash
+        if abs(cash_diff) > 0.01 or expected_positions != actual_positions:
+            return {
+                "cash_expected": round(expected_cash, 2),
+                "cash_actual": round(self.cash, 2),
+                "cash_diff": round(cash_diff, 2),
+                "positions_expected": len(expected_positions),
+                "positions_actual": len(actual_positions),
+                "detail": "fills journal disagrees with live cash/positions",
+            }
+        return None

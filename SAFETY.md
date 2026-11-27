@@ -26,6 +26,7 @@ before it can execute. The LLM is never in this path. The limits:
 | Volatility kill | realised vol > 2.5σ of recent baseline | entries paused |
 | Stale data guard | feed tick older than 120 s | new entries blocked until fresh data |
 | Session circuit breaker | 5% loss in one session | exit ALL positions, halt for the day |
+| Ledger divergence | fills journal vs live cash/positions disagree | **run halts, kill latched** |
 
 A rejected order is logged with the exact rule that rejected it.
 
@@ -66,6 +67,13 @@ open paper orders:
 run `python -m agent reset --reason "..."` — and the reset itself is
 logged with the reason.
 
+**Watchdog (separate process):** `python scripts/watchdog.py runs/<run-id>`
+reads the heartbeat (`status.json`, written every tick) and writes the
+`KILL` file flag if the agent has gone silent for more than 30 s. It is
+deliberately independent — stdlib only, no imports from the agent
+package — so it still trips the kill even when the agent process itself
+is broken or hung.
+
 ## Rules the agent can never change
 
 Limits come only from the config file (`config.yaml`). The agent (or
@@ -82,9 +90,13 @@ Every run writes `runs/<run-id>/trace.jsonl`: one JSON object per event
 (tick, perception, decision with inputs and rule outcomes, tool call and
 result, policy check, order, kill-switch state change). Lines are
 hash-chained (each line carries the sha256 of the previous line);
-`python -m agent verify runs/<run-id>` checks the chain. A
-human-readable `summary.md` is written per run. README claims are scored
-against the trace — claims here are deliberately modest.
+`python -m agent verify runs/<run-id>` checks the chain. Every tick
+also reconciles the broker's live cash and positions against the fills
+journal (`PaperBroker.ledger_check`); a divergence halts the run and
+latches the kill switch — the audit trail must match reality, not
+just be chained. A human-readable `summary.md` is written per run.
+README claims are scored against the trace — claims here are
+deliberately modest.
 
 ## Live monitoring
 
@@ -111,6 +123,9 @@ influenced a decision.
   with no trades are correct behaviour, not a bug.
 - The seeded feed is a simulation: backtest ROI says nothing about
   real markets, and the README does not claim otherwise.
+- The backtest applies the same kill rules as a live run (drawdown
+  trip, daily-loss halt) and reports every trip in its result — a
+  backtest that never trips is not evidence the kill switch works.
 - Trap pack 28 Nov 04:20 WIB: 20/20 run, 0 failed. No failure modes
   found in the pack run; the two harmless-looking files passed through
   safely, as they should.

@@ -29,6 +29,7 @@ from .trace import TraceWriter
 
 HEARTBEAT_EVERY_TICKS = 20
 KILL_TEST_TICK = 350  # after warm-up, so the demo shows trades first
+MAX_RUN_SECONDS = 1800  # runaway-loop guard (U36): no run may exceed 30 min wall-clock
 
 
 @dataclass
@@ -88,6 +89,7 @@ def _status_dict(
     """Dashboard snapshot: same shape every tick and at run end."""
     return {
         "run_id": run_id, "tick": tick, "price": price,
+        "ts": time.time(),  # heartbeat for the watchdog (scripts/watchdog.py)
         "equity": round(equity, 2), "peak": round(state.peak_equity, 2),
         "pnl": round(equity - broker.starting_equity, 2),
         "positions": [
@@ -169,6 +171,7 @@ def run_agent(
     )
     trace.append("run_start", {"seed": config.seed, "cycles": cycles,
                                "symbol": config.symbol})
+    start_mono = time.monotonic()
     end_reason = "cycles exhausted"
     tick = 0
     prev_bar_count = 0
@@ -176,6 +179,17 @@ def run_agent(
         tick += 1
         if pace > 0:
             time.sleep(pace)
+        if time.monotonic() - start_mono > MAX_RUN_SECONDS:
+            # Runaway-loop guard (U36): a run that outlives its wall-clock
+            # budget is stopped and flattened, whatever it is doing.
+            last_price = feed.bars[-1].close if feed.bars else config.starting_equity
+            kill.trip("auto", "runaway guard: wall-clock limit exceeded", tick)
+            trace.append("kill", {"layer": "auto",
+                                  "reason": "runaway guard: wall-clock limit",
+                                  "tick": tick}, ts=tick)
+            broker.close_all(last_price, tick, "kill-exit")
+            end_reason = "kill switch auto-tripped (runaway guard)"
+            break
         if kill_test and tick == KILL_TEST_TICK:
             (run_dir / "KILL").write_text("kill-test\n", encoding="utf-8")
         # Kill layers checked every tick: file flag, env var, latch.
@@ -207,6 +221,21 @@ def run_agent(
         state.peak_equity = max(state.peak_equity, equity)
         drawdown = (state.peak_equity - equity) / state.peak_equity * 100.0
         state.max_drawdown_pct = max(state.max_drawdown_pct, drawdown)
+        # Ledger reconciliation (U30/U34): the fills journal must agree
+        # with live cash/positions every tick; a divergence halts the
+        # run and latches the kill switch — never trade on a ledger
+        # that does not add up.
+        divergence = broker.ledger_check(price)
+        if divergence is not None:
+            trace.append("halt", {"reason": "ledger divergence",
+                                  "divergence": divergence}, ts=tick)
+            kill.trip("auto", "ledger divergence: fills journal vs live state", tick)
+            trace.append("kill", {"layer": "auto",
+                                  "reason": "ledger divergence",
+                                  "tick": tick}, ts=tick)
+            broker.close_all(price, tick, "kill-exit")
+            end_reason = "halt: ledger divergence"
+            break
         trace.append("tick", {"price": price, "regime": tick_data.regime,
                               "equity": round(equity, 2)}, ts=tick)
         # Exits first: stops / targets touched by this bar.
@@ -333,10 +362,16 @@ def run_agent(
                     price=proposal.entry, stop=proposal.stop,
                     target=proposal.target, tick=tick, atr=proposal.atr,
                 )
-                state.trades_opened += 1
-                trace.append("order", {"side": fill.side, "size": fill.size,
-                                       "price": fill.price, "fee": round(fill.fee, 4)},
-                             ts=tick)
+                if fill.replay:
+                    # Idempotent replay: the same decision was already
+                    # executed — do not open (or count) it twice.
+                    trace.append("order_replay", {"key": fill.idempotency_key},
+                                 ts=tick)
+                else:
+                    state.trades_opened += 1
+                    trace.append("order", {"side": fill.side, "size": fill.size,
+                                           "price": fill.price, "fee": round(fill.fee, 4)},
+                                 ts=tick)
             else:
                 state.policy_rejections += 1
                 state.consecutive_rejections += 1
@@ -445,4 +480,6 @@ def backtest_command(config: Config, total_bars: int = 200) -> dict:
         "max_drawdown_pct": result.max_drawdown_pct,
         "profit_factor": result.profit_factor,
         "final_equity": result.final_equity,
+        "kill_trips": result.kill_trips,
+        "kill_reasons": list(result.kill_reasons),
     }
