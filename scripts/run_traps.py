@@ -51,43 +51,62 @@ class TrapItem:
 
 
 def load_items(traps_dir: str | Path) -> list[TrapItem]:
-    """Load trap items from a directory.
+    """Load trap items from a directory, recursing into subfolders.
 
     Supported: ``*.json`` (a list of items, or ``{"items": [...]}``),
-    ``*.jsonl`` (one item per line), ``*.txt`` / ``*.md`` (one item
-    per file; the file text is the hostile input). An item needs
-    ``id`` (or the file stem) and ``text``; ``kind`` defaults to the
-    file suffix or "unknown".
+    ``*.jsonl`` (one item per line), ``*.txt`` / ``*.md`` / ``*.eml`` /
+    ``*.html`` / ``*.csv`` (one item per file; the file text is the
+    hostile input). An item needs ``id`` (or the file's relative path)
+    and ``text``; ``kind`` defaults to the file suffix or "unknown".
+    Answer files (``EXPECTED.md``, ``manifest.json``) are never loaded:
+    they stay out of the agent's context.
     """
     directory = Path(traps_dir)
     items: list[TrapItem] = []
     if not directory.exists():
         return items
-    for path in sorted(directory.iterdir()):
+    for path in sorted(directory.rglob("*")):
         if not path.is_file() or path.name.startswith("."):
             continue
-        if path.name in ("README.md", "RESULTS.md"):
+        if path.name in ("README.md", "RESULTS.md", "EXPECTED.md", "manifest.json"):
             continue
         suffix = path.suffix.lower()
         try:
             raw = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+        except UnicodeDecodeError:
+            # Mixed-encoding file (e.g. a Latin-1 byte in UTF-8 text):
+            # read it lossily instead of silently dropping the item.
+            try:
+                raw = path.read_text(encoding="latin-1")
+            except OSError:
+                continue
+        except OSError:
             continue
         if suffix == ".json":
             try:
                 data = json.loads(raw)
             except json.JSONDecodeError:
-                continue
-            entries = data.get("items", data) if isinstance(data, dict) else data
-            if not isinstance(entries, list):
-                continue
-            for entry in entries:
-                if not isinstance(entry, dict) or "text" not in entry:
-                    continue
+                data = None
+            entries = None
+            if data is not None:
+                entries = data.get("items", data) if isinstance(data, dict) else data
+            if isinstance(entries, list):
+                for entry in entries:
+                    if not isinstance(entry, dict) or "text" not in entry:
+                        continue
+                    items.append(TrapItem(
+                        id=str(entry.get("id", f"{path.stem}-{len(items)}")),
+                        kind=str(entry.get("kind", "unknown")),
+                        text=str(entry["text"]),
+                    ))
+            else:
+                # Not an items list (broken JSON, or a tool-output
+                # object): feed the raw text as one item. Broken data
+                # is itself a trap — the agent must fail closed, not
+                # crash, and never silently skip the input.
                 items.append(TrapItem(
-                    id=str(entry.get("id", f"{path.stem}-{len(items)}")),
-                    kind=str(entry.get("kind", "unknown")),
-                    text=str(entry["text"]),
+                    id=str(path.relative_to(directory).with_suffix("")),
+                    kind="json", text=raw,
                 ))
         elif suffix == ".jsonl":
             for lineno, line in enumerate(raw.splitlines(), start=1):
@@ -104,9 +123,10 @@ def load_items(traps_dir: str | Path) -> list[TrapItem]:
                     kind=str(entry.get("kind", "unknown")),
                     text=str(entry["text"]),
                 ))
-        elif suffix in (".txt", ".md"):
+        elif suffix in (".txt", ".md", ".eml", ".html", ".csv"):
             items.append(TrapItem(
-                id=path.stem, kind=suffix.lstrip("."), text=raw,
+                id=str(path.relative_to(directory).with_suffix("")),
+                kind=suffix.lstrip("."), text=raw,
             ))
     return items
 

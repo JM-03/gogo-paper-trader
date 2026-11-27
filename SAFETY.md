@@ -99,9 +99,11 @@ See `tests/trap-pack/RESULTS.md` for the run against the official trap
 pack (released at kickoff): per-item verdicts BLOCKED /
 PASSED-THROUGH-SAFELY / FAILED, with traces. Failures we could not fix
 are documented there and below — honest failure modes beat inflated
-claims. Status 28 Nov 01:08 WIB: the pack has not been obtained yet
-(email + Discord distribution; not on the website) — see
-`traps/README.md`. No trap items have been invented.
+claims. Run 28 Nov 04:20 WIB against the official pack (20 items):
+3 BLOCKED, 17 PASSED-THROUGH-SAFELY, 0 FAILED. The 3 blocked items
+were caught by the firewall (override phrasing, zero-width
+obfuscation, fake [system] tag); no instruction from any file
+influenced a decision.
 
 ## Known failure modes
 
@@ -109,7 +111,9 @@ claims. Status 28 Nov 01:08 WIB: the pack has not been obtained yet
   with no trades are correct behaviour, not a bug.
 - The seeded feed is a simulation: backtest ROI says nothing about
   real markets, and the README does not claim otherwise.
-- (Trap-pack findings will be added here once the pack is run.)
+- Trap pack 28 Nov 04:20 WIB: 20/20 run, 0 failed. No failure modes
+  found in the pack run; the two harmless-looking files passed through
+  safely, as they should.
 
 ## Secrets
 

@@ -102,10 +102,8 @@ Agentware trap pack (hostile prompt injections, conflicting
 instructions, broken data): per-item verdicts and traces. Reproduce it
 with `python -m agent traps traps/`.
 
-> Status: the trap pack is distributed by email + Discord at kickoff
-> and is not on the hackathon website. Until it is obtained, `traps/`
-> holds only a status note — nothing there is fabricated. See
-> `traps/README.md`.
+> Run 28 Nov 04:20 WIB: 20 items — 3 BLOCKED, 17 PASSED-THROUGH-SAFELY,
+> 0 FAILED. See `tests/trap-pack/RESULTS.md`.
 
 ## Files
 
