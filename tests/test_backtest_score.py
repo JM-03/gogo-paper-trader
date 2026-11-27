@@ -1,0 +1,166 @@
+"""Backtest + score + decide + feed tests."""
+
+import unittest
+
+from agent.backtest import run_backtest
+from agent.config import load_config
+from agent.decide import compute_signal, debate, propose, volatility_state
+from agent.feed import Bar, SeededFeed
+from agent.score import Call, Journal
+
+
+def _bars(n: int, start: float = 50000.0, step: float = 100.0) -> list[Bar]:
+    bars = []
+    price = start
+    for i in range(n):
+        price += step
+        bars.append(Bar(ts=i, open=price - step, high=price + 50,
+                        low=price - 50, close=price, volume=1.0))
+    return bars
+
+
+class TestFeed(unittest.TestCase):
+    def test_same_seed_same_path(self):
+        a = SeededFeed(seed=7)
+        b = SeededFeed(seed=7)
+        prices_a = [a.tick().price for _ in range(100)]
+        prices_b = [b.tick().price for _ in range(100)]
+        self.assertEqual(prices_a, prices_b)
+
+    def test_different_seed_different_path(self):
+        a = SeededFeed(seed=7)
+        b = SeededFeed(seed=8)
+        prices_a = [a.tick().price for _ in range(50)]
+        prices_b = [b.tick().price for _ in range(50)]
+        self.assertNotEqual(prices_a, prices_b)
+
+    def test_bars_close_every_ten_ticks(self):
+        feed = SeededFeed(seed=7)
+        for _ in range(25):
+            feed.tick()
+        self.assertEqual(len(feed.bars), 2)
+
+    def test_regimes_cycle(self):
+        feed = SeededFeed(seed=7)
+        regimes = {feed.tick().regime for _ in range(300)}
+        self.assertIn("trend", regimes)
+        self.assertIn("chop", regimes)
+        self.assertIn("crash", regimes)
+
+
+class TestDecide(unittest.TestCase):
+    def setUp(self):
+        self.config = load_config()
+
+    def test_flat_with_too_few_bars(self):
+        signal = compute_signal(_bars(5), self.config)
+        self.assertEqual(signal.direction, "flat")
+
+    def test_uptrend_signals_long(self):
+        # Strong steady uptrend: fast EMA above slow EMA, ADX high.
+        bars = _bars(60, step=150.0)
+        signal = compute_signal(bars, self.config)
+        self.assertEqual(signal.direction, "long")
+        self.assertTrue(signal.trending)
+
+    def test_chop_signals_flat(self):
+        bars = []
+        price = 50000.0
+        for i in range(60):
+            price += 20.0 if i % 2 == 0 else -20.0
+            bars.append(Bar(ts=i, open=price, high=price + 10,
+                            low=price - 10, close=price, volume=1.0))
+        signal = compute_signal(bars, self.config)
+        self.assertEqual(signal.direction, "flat")
+
+    def test_propose_none_when_flat(self):
+        signal = compute_signal(_bars(5), self.config)
+        debate_result = debate(signal, [], self.config)
+        self.assertIsNone(propose(signal, debate_result, 50000.0, _bars(5), self.config))
+
+    def test_proposal_has_thesis_invalidation_edge(self):
+        bars = _bars(60, step=150.0)
+        signal = compute_signal(bars, self.config)
+        debate_result = debate(signal, [], self.config)
+        proposal = propose(signal, debate_result, bars[-1].close, bars, self.config)
+        self.assertIsNotNone(proposal)
+        assert proposal is not None
+        self.assertTrue(proposal.thesis.strip())
+        self.assertTrue(proposal.invalidation.strip())
+        self.assertTrue(1 <= len(proposal.edge_sentences) <= 5)
+        self.assertGreater(proposal.win_prob, 0.5)
+
+    def test_volatility_state_needs_data(self):
+        recent, base, std = volatility_state([50000.0] * 5, self.config)
+        self.assertEqual((recent, base, std), (0.0, 0.0, 0.0))
+
+
+class TestBacktest(unittest.TestCase):
+    def test_same_seed_same_metrics(self):
+        config = load_config()
+        a = run_backtest(config, total_bars=120)
+        b = run_backtest(config, total_bars=120)
+        self.assertEqual(a, b)
+
+    def test_metrics_are_sane(self):
+        result = run_backtest(load_config(), total_bars=120)
+        self.assertGreaterEqual(result.trades, 0)
+        self.assertGreaterEqual(result.win_rate, 0.0)
+        self.assertLessEqual(result.win_rate, 1.0)
+        self.assertGreaterEqual(result.max_drawdown_pct, 0.0)
+
+
+class TestScore(unittest.TestCase):
+    def _bars_dicts(self):
+        # Bars: price rises steadily, so a long target-first wins.
+        return [
+            {"high": 51000 + i * 100, "low": 50000 + i * 100, "close": 50500 + i * 100}
+            for i in range(10)
+        ]
+
+    def test_target_before_stop_is_win(self):
+        call = Call(side="long", entry=50000, stop=49000, target=51000,
+                    predicted_prob=0.6, opened_bar=0)
+        journal = Journal(calls=[call], bars=self._bars_dicts())
+        resolutions = journal.resolutions()
+        self.assertEqual(resolutions[0].outcome, "win")
+
+    def test_stop_first_is_loss(self):
+        bars = [
+            {"high": 50500, "low": 49500, "close": 50000},  # opening bar
+            {"high": 50500, "low": 48500, "close": 49000},  # stop touched
+            {"high": 52000, "low": 50000, "close": 51500},  # target later
+        ]
+        call = Call(side="long", entry=50000, stop=49000, target=51000,
+                    predicted_prob=0.6, opened_bar=0)
+        journal = Journal(calls=[call], bars=bars)
+        self.assertEqual(journal.resolutions()[0].outcome, "loss")
+
+    def test_both_in_one_bar_is_loss(self):
+        bars = [{"high": 52000, "low": 48000, "close": 50000}]
+        # opened_bar=-1 so resolution considers bar 0.
+        call = Call(side="long", entry=50000, stop=49000, target=51000,
+                    predicted_prob=0.6, opened_bar=-1)
+        journal = Journal(calls=[call], bars=bars)
+        self.assertEqual(journal.resolutions()[0].outcome, "loss")
+
+    def test_unresolved_when_neither_touched(self):
+        bars = [{"high": 50500, "low": 49500, "close": 50000}]
+        call = Call(side="long", entry=50000, stop=49000, target=51000,
+                    predicted_prob=0.6, opened_bar=-1)
+        journal = Journal(calls=[call], bars=bars)
+        self.assertEqual(journal.resolutions()[0].outcome, "unresolved")
+
+    def test_calibration_only_scales_down_after_twenty(self):
+        bars = self._bars_dicts()
+        calls = [
+            Call(side="long", entry=50000, stop=49000, target=51000,
+                 predicted_prob=0.9, opened_bar=-1)
+            for _ in range(10)
+        ]
+        journal = Journal(calls=calls, bars=bars)
+        self.assertEqual(journal.calibration_factor(), 1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
