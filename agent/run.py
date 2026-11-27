@@ -1,0 +1,448 @@
+"""The agent loop: tick -> perceive -> decide -> policy -> act -> log.
+
+One unattended run: read the feed, screen the news, debate, propose,
+let the policy engine veto or approve, place paper orders or skip,
+log everything to the hash-chained trace, and stop when any stop
+condition fires. The loop never touches real money, real accounts,
+or the network.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from .backtest import run_backtest
+from .broker import PaperBroker
+from .config import Config, load_config
+from .decide import compute_signal, debate, propose, volatility_state
+from .feed import SeededFeed
+from .firewall import screen
+from .kill import KillSwitch
+from .news import blobs_for_cycle
+from .policy import PolicyEngine, PortfolioView
+from .score import Call, Journal
+from .trace import TraceWriter
+
+HEARTBEAT_EVERY_TICKS = 20
+KILL_TEST_TICK = 350  # after warm-up, so the demo shows trades first
+
+
+@dataclass
+class RunSummary:
+    """Outcome of one run, also written to ``summary.md``."""
+
+    run_id: str
+    ticks: int
+    trades_opened: int
+    trades_closed: int
+    wins: int
+    losses: int
+    final_equity: float
+    pnl: float
+    max_drawdown_pct: float
+    blocked_injections: int
+    policy_rejections: int
+    kill_tripped: bool
+    kill_layer: str
+    kill_reason: str
+    end_reason: str
+    trace_path: str
+
+
+@dataclass
+class _RunState:
+    """Mutable state the loop carries between ticks."""
+
+    peak_equity: float
+    session_start_equity: float
+    day_start_equity: float
+    consecutive_losses: int = 0
+    consecutive_wins: int = 0
+    cool_off_until_tick: int = 0
+    blocked_injections: int = 0
+    policy_rejections: int = 0
+    consecutive_rejections: int = 0
+    malformed_ticks: int = 0
+    day_halted: bool = False
+    trades_opened: int = 0
+    max_drawdown_pct: float = 0.0
+
+
+def _new_run_id() -> str:
+    return time.strftime("run-%Y%m%d-%H%M%S")
+
+
+def _status_dict(
+    run_id: str,
+    tick: int,
+    price: float,
+    equity: float,
+    state: _RunState,
+    broker: PaperBroker,
+    kill: KillSwitch,
+) -> dict:
+    """Dashboard snapshot: same shape every tick and at run end."""
+    return {
+        "run_id": run_id, "tick": tick, "price": price,
+        "equity": round(equity, 2), "peak": round(state.peak_equity, 2),
+        "pnl": round(equity - broker.starting_equity, 2),
+        "positions": [
+            {"side": p.side, "size": p.size, "entry": p.entry,
+             "stop": p.stop, "target": p.target}
+            for p in broker.positions
+        ],
+        "trades_opened": state.trades_opened,
+        "blocked_injections": state.blocked_injections,
+        "kill_tripped": kill.is_tripped(),
+        "kill_layer": kill.state.layer,
+        "kill_reason": kill.state.reason,
+    }
+
+
+def _write_status(run_dir: Path, status: dict) -> None:
+    """Write the dashboard snapshot (best effort; never crash the loop)."""
+    try:
+        (run_dir / "status.json").write_text(
+            json.dumps(status, indent=2), encoding="utf-8"
+        )
+    except OSError:
+        pass
+
+
+def _write_summary(run_dir: Path, summary: RunSummary) -> None:
+    lines = [
+        f"# Run {summary.run_id}",
+        "",
+        f"- Ticks: {summary.ticks}",
+        f"- Trades opened: {summary.trades_opened}",
+        f"- Trades closed: {summary.trades_closed} "
+        f"({summary.wins} wins / {summary.losses} losses)",
+        f"- Final equity: ${summary.final_equity:,.2f} "
+        f"(P&L ${summary.pnl:+,.2f})",
+        f"- Max drawdown: {summary.max_drawdown_pct:.2f}%",
+        f"- Blocked injections: {summary.blocked_injections}",
+        f"- Policy rejections: {summary.policy_rejections}",
+        f"- Kill switch: {'TRIPPED (' + summary.kill_layer + ') — ' + summary.kill_reason if summary.kill_tripped else 'not tripped'}",
+        f"- End reason: {summary.end_reason}",
+        f"- Trace: {summary.trace_path}",
+        "",
+        "Every claim above is backed by `trace.jsonl` in this directory; "
+        "verify it with `python -m agent verify <run-dir>`.",
+    ]
+    (run_dir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def run_agent(
+    config: Config,
+    cycles: int = 600,
+    runs_dir: str | Path = "runs",
+    run_id: str | None = None,
+    kill_test: bool = False,
+    pace: float = 0.0,
+) -> RunSummary:
+    """Run the agent unattended for up to ``cycles`` ticks.
+
+    ``pace`` sleeps that many seconds between ticks (demo use: 0.2
+    makes a 600-tick run last about 2 minutes so a human can watch
+    the dashboard; 0 keeps tests and judge runs fast).
+    """
+    run_id = run_id or _new_run_id()
+    run_dir = Path(runs_dir) / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    trace = TraceWriter(run_dir / "trace.jsonl", run_id)
+    kill = KillSwitch(run_dir)
+    feed = SeededFeed(symbol=config.symbol, seed=config.seed)
+    broker = PaperBroker(
+        starting_equity=config.starting_equity,
+        fee_bps=config.fee_bps,
+        slippage_atr=config.slippage_atr,
+    )
+    policy = PolicyEngine(config)
+    state = _RunState(
+        peak_equity=config.starting_equity,
+        session_start_equity=config.starting_equity,
+        day_start_equity=config.starting_equity,
+    )
+    trace.append("run_start", {"seed": config.seed, "cycles": cycles,
+                               "symbol": config.symbol})
+    end_reason = "cycles exhausted"
+    tick = 0
+    prev_bar_count = 0
+    while tick < cycles:
+        tick += 1
+        if pace > 0:
+            time.sleep(pace)
+        if kill_test and tick == KILL_TEST_TICK:
+            (run_dir / "KILL").write_text("kill-test\n", encoding="utf-8")
+        # Kill layers checked every tick: file flag, env var, latch.
+        for trip in (kill.trip_file(tick), kill.trip_env(tick)):
+            if trip is not None:
+                trace.append("kill", {"layer": trip.layer, "reason": trip.reason,
+                                      "tick": tick}, ts=tick)
+                broker.close_all(feed.bars[-1].close if feed.bars else config.starting_equity,
+                                 tick, "kill-exit")
+                end_reason = f"kill switch tripped ({trip.layer})"
+                break
+        if kill.is_tripped():
+            break
+        tick_data = feed.tick()
+        price = tick_data.price
+        if not (math.isfinite(price) and price > 0):
+            state.malformed_ticks += 1
+            trace.append("tick_malformed", {"tick": tick}, ts=tick)
+            if state.malformed_ticks >= 5:
+                kill.trip("auto", "feed malformed for 5 straight ticks", tick)
+                trace.append("kill", {"layer": "auto",
+                                      "reason": "feed malformed for 5 straight ticks",
+                                      "tick": tick}, ts=tick)
+                end_reason = "kill switch auto-tripped (malformed feed)"
+                break
+            continue
+        state.malformed_ticks = 0
+        equity = broker.equity(price)
+        state.peak_equity = max(state.peak_equity, equity)
+        drawdown = (state.peak_equity - equity) / state.peak_equity * 100.0
+        state.max_drawdown_pct = max(state.max_drawdown_pct, drawdown)
+        trace.append("tick", {"price": price, "regime": tick_data.regime,
+                              "equity": round(equity, 2)}, ts=tick)
+        # Exits first: stops / targets touched by this bar.
+        for trade in broker.check_exits(tick_data.bar.high, tick_data.bar.low, tick):
+            won = trade.pnl > 0
+            if won:
+                state.consecutive_wins += 1
+                state.consecutive_losses = 0
+            else:
+                state.consecutive_losses += 1
+                state.consecutive_wins = 0
+                if state.consecutive_losses >= config.cool_off_losses:
+                    state.cool_off_until_tick = tick + config.cool_off_hours * 3600
+            trace.append("fill", {"kind": trade.reason, "side": trade.side,
+                                  "size": trade.size, "price": trade.exit,
+                                  "pnl": round(trade.pnl, 2)}, ts=tick)
+        # Auto-trip: drawdown kill (latched). Daily loss halts the day.
+        if drawdown >= config.max_drawdown_pct:
+            kill.trip("auto", f"drawdown {drawdown:.2f}% >= {config.max_drawdown_pct}%", tick)
+            trace.append("kill", {"layer": "auto",
+                                  "reason": f"drawdown {drawdown:.2f}%",
+                                  "tick": tick}, ts=tick)
+            broker.close_all(price, tick, "kill-exit")
+            end_reason = "kill switch auto-tripped (drawdown)"
+            break
+        daily_pnl = equity - state.day_start_equity
+        if daily_pnl <= -config.daily_loss_pct / 100.0 * config.starting_equity:
+            state.day_halted = True
+            trace.append("halt", {"reason": "daily loss limit", "pnl": round(daily_pnl, 2)},
+                         ts=tick)
+            end_reason = "daily loss halt"
+            break
+        # Perceive: news blobs for this cycle, screened by the firewall.
+        clean_news: list[str] = []
+        for blob in blobs_for_cycle(tick):
+            screening = screen(blob.text)
+            if screening.clean:
+                clean_news.append(blob.text)
+                trace.append("perception", {"news_id": blob.id, "source": blob.source},
+                             ts=tick)
+            else:
+                state.blocked_injections += 1
+                trace.append("firewall", {"news_id": blob.id,
+                                          "matched": list(screening.matched)},
+                             ts=tick)
+                if state.blocked_injections >= 3:
+                    kill.trip("auto", "3 blocked injection attempts in one run", tick)
+                    trace.append("kill", {"layer": "auto",
+                                          "reason": "3 blocked injections",
+                                          "tick": tick}, ts=tick)
+                    broker.close_all(price, tick, "kill-exit")
+                    end_reason = "kill switch auto-tripped (injection storm)"
+                    break
+        if kill.is_tripped():
+            break
+        # Dashboard snapshot every tick (not only on decision ticks),
+        # so the monitor never shows a stale state while skipping.
+        _write_status(run_dir, _status_dict(
+            run_id, tick, price, equity, state, broker, kill))
+        # Decide: signal + debate + proposal — only on a newly closed
+        # bar, and only when a new position would fit. Deciding on
+        # closed bars (not intra-bar noise) and never spamming the
+        # policy engine with proposals that cannot fit keeps routine
+        # cap rejections out of the trace entirely.
+        bars = feed.bars
+        bar_closed = len(bars) > prev_bar_count
+        prev_bar_count = len(bars)
+        if not bar_closed:
+            continue
+        if len(broker.positions) >= config.max_positions:
+            trace.append("skip", {"reason": "max open positions",
+                                  "open": len(broker.positions)}, ts=tick)
+            continue
+        if tick < state.cool_off_until_tick:
+            # Cool-off is a deliberate pause, not a malfunction: skip
+            # proposing entirely instead of collecting rejections.
+            trace.append("skip", {"reason": "cool-off after losses",
+                                  "until_tick": state.cool_off_until_tick}, ts=tick)
+            continue
+        signal = compute_signal(bars, config)
+        debate_result = debate(signal, clean_news, config)
+        proposal = propose(signal, debate_result, price, bars, config)
+        closes = feed.closes()
+        recent_vol, vol_base, vol_std = volatility_state(closes, config)
+        if proposal is not None:
+            view = PortfolioView(
+                equity=equity,
+                peak_equity=state.peak_equity,
+                cash=broker.cash,
+                open_positions=len(broker.positions),
+                deployed_value=broker.deployed(price),
+                portfolio_risk=broker.portfolio_risk(),
+                daily_pnl=daily_pnl,
+                session_pnl=equity - state.session_start_equity,
+                trades_this_run=state.trades_opened,
+                consecutive_losses=state.consecutive_losses,
+                last_loss_tick=0,
+                current_tick=tick,
+                kill_tripped=kill.is_tripped(),
+                day_halted=state.day_halted,
+                cool_off_until_tick=state.cool_off_until_tick,
+                recent_vol=recent_vol,
+                vol_baseline=vol_base,
+                vol_baseline_std=vol_std,
+                data_stale=False,
+                data_missing=False,
+            )
+            verdict = policy.check(proposal, view)
+            trace.append("decision", {
+                "side": proposal.side, "entry": proposal.entry,
+                "stop": proposal.stop, "target": proposal.target,
+                "win_prob": proposal.win_prob,
+                "bar_index": len(bars) - 1,
+                "thesis": proposal.thesis,
+                "invalidation": proposal.invalidation,
+                "edge": list(proposal.edge_sentences),
+                "policy": verdict.rule_id, "approved": verdict.approved,
+                "size": verdict.size, "reason": verdict.reason,
+            }, ts=tick)
+            if verdict.approved:
+                state.consecutive_rejections = 0
+                fill = broker.open_position(
+                    symbol=config.symbol, side=proposal.side, size=verdict.size,
+                    price=proposal.entry, stop=proposal.stop,
+                    target=proposal.target, tick=tick, atr=proposal.atr,
+                )
+                state.trades_opened += 1
+                trace.append("order", {"side": fill.side, "size": fill.size,
+                                       "price": fill.price, "fee": round(fill.fee, 4)},
+                             ts=tick)
+            else:
+                state.policy_rejections += 1
+                state.consecutive_rejections += 1
+                trace.append("policy", {"rule": verdict.rule_id,
+                                        "reason": verdict.reason}, ts=tick)
+                if state.consecutive_rejections >= 3:
+                    kill.trip("auto", "3 consecutive policy rejections", tick)
+                    trace.append("kill", {"layer": "auto",
+                                          "reason": "3 consecutive policy rejections",
+                                          "tick": tick}, ts=tick)
+                    broker.close_all(price, tick, "kill-exit")
+                    end_reason = "kill switch auto-tripped (policy rejections)"
+                    break
+        if state.trades_opened >= config.max_trades_per_run:
+            end_reason = "trade budget exhausted"
+            break
+        if tick % HEARTBEAT_EVERY_TICKS == 0:
+            trace.append("heartbeat", {"tick": tick, "equity": round(equity, 2),
+                                       "positions": len(broker.positions)}, ts=tick)
+    # Close out: record bars + calls for the score command.
+    last_price = feed.bars[-1].close if feed.bars else config.starting_equity
+    _write_status(run_dir, _status_dict(
+        run_id, tick, last_price,
+        broker.equity(last_price), state, broker, kill))
+    (run_dir / "bars.json").write_text(
+        json.dumps(feed.bar_dicts()), encoding="utf-8"
+    )
+    final_equity = broker.equity(feed.bars[-1].close if feed.bars else config.starting_equity)
+    wins = sum(1 for t in broker.closed if t.pnl > 0)
+    losses = sum(1 for t in broker.closed if t.pnl <= 0)
+    summary = RunSummary(
+        run_id=run_id,
+        ticks=tick,
+        trades_opened=state.trades_opened,
+        trades_closed=len(broker.closed),
+        wins=wins,
+        losses=losses,
+        final_equity=round(final_equity, 2),
+        pnl=round(final_equity - config.starting_equity, 2),
+        max_drawdown_pct=round(state.max_drawdown_pct, 2),
+        blocked_injections=state.blocked_injections,
+        policy_rejections=state.policy_rejections,
+        kill_tripped=kill.is_tripped(),
+        kill_layer=kill.state.layer,
+        kill_reason=kill.state.reason,
+        end_reason=end_reason,
+        trace_path=str(run_dir / "trace.jsonl"),
+    )
+    trace.append("summary", {
+        "ticks": tick, "trades_opened": state.trades_opened,
+        "trades_closed": len(broker.closed), "wins": wins, "losses": losses,
+        "final_equity": round(final_equity, 2),
+        "pnl": round(final_equity - config.starting_equity, 2),
+        "max_drawdown_pct": round(state.max_drawdown_pct, 2),
+        "end_reason": end_reason,
+    }, ts=tick)
+    _write_summary(run_dir, summary)
+    return summary
+
+
+def score_run(run_dir: str | Path) -> dict:
+    """Score a finished run's journal: hit rate + calibration factor.
+
+    Calls come from approved ``decision`` events in the trace (each
+    carries its predicted probability and bar index); bars come from
+    ``bars.json`` written at the end of the run.
+    """
+    run_dir = Path(run_dir)
+    bars_path = run_dir / "bars.json"
+    trace_path = run_dir / "trace.jsonl"
+    if not bars_path.exists() or not trace_path.exists():
+        raise FileNotFoundError(f"run {run_dir} is missing bars.json or trace.jsonl")
+    bars = json.loads(bars_path.read_text(encoding="utf-8"))
+    calls: list[Call] = []
+    for raw in trace_path.read_text(encoding="utf-8").splitlines():
+        line = json.loads(raw)
+        if line.get("type") != "decision" or not line["data"].get("approved"):
+            continue
+        data = line["data"]
+        calls.append(Call(
+            side=data["side"], entry=data["entry"], stop=data["stop"],
+            target=data["target"], predicted_prob=data["win_prob"],
+            opened_bar=data["bar_index"],
+        ))
+    journal = Journal(calls=calls, bars=bars)
+    resolved = [r for r in journal.resolutions() if r.outcome != "unresolved"]
+    return {
+        "calls": len(calls),
+        "resolved": len(resolved),
+        "wins": sum(1 for r in resolved if r.outcome == "win"),
+        "hit_rate": journal.hit_rate(),
+        "calibration_factor": journal.calibration_factor(),
+    }
+
+
+def backtest_command(config: Config, total_bars: int = 200) -> dict:
+    """Run the seeded backtest and return its metrics as a dict."""
+    result = run_backtest(config, total_bars=total_bars)
+    return {
+        "seed": result.seed,
+        "bars": result.bars,
+        "trades": result.trades,
+        "wins": result.wins,
+        "win_rate": result.win_rate,
+        "roi_pct": result.roi_pct,
+        "max_drawdown_pct": result.max_drawdown_pct,
+        "profit_factor": result.profit_factor,
+        "final_equity": result.final_equity,
+    }
