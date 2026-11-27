@@ -2,7 +2,7 @@
 .venv/
 __pycache__/
 *.pyc
-runs/
+runs/*
 !runs/example/
 KILL
 .DS_Store

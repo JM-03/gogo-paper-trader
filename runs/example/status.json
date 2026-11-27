@@ -1,0 +1,14 @@
+{
+  "run_id": "example",
+  "tick": 420,
+  "price": 43685.157805651994,
+  "equity": 9995.95,
+  "peak": 10017.92,
+  "pnl": -4.05,
+  "positions": [],
+  "trades_opened": 5,
+  "blocked_injections": 3,
+  "kill_tripped": true,
+  "kill_layer": "auto",
+  "kill_reason": "3 blocked injection attempts in one run"
+}
