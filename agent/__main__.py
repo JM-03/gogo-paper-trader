@@ -21,7 +21,7 @@ from .config import load_config
 from .kill import KillSwitch
 from .run import backtest_command, run_agent, score_run
 from .serve import serve as serve_dashboard
-from .trace import verify_trace
+from .trace import TraceWriter, verify_trace
 
 
 def _latest_run_dir(runs_dir: Path) -> Path | None:
@@ -88,6 +88,12 @@ def _cmd_reset(args: argparse.Namespace) -> int:
         print(f"{run_dir} is not tripped; nothing to reset")
         return 0
     kill.reset(args.reason, tick=0)
+    # The reset itself is logged in the trace (SAFETY.md promise):
+    # TraceWriter resumes the existing chain, so the reset event is
+    # hash-chained after the kill event instead of breaking the chain.
+    TraceWriter(run_dir / "trace.jsonl", run_dir.name).append(
+        "reset", {"reason": args.reason}
+    )
     print(f"kill switch reset for {run_dir} (reason: {args.reason})")
     return 0
 

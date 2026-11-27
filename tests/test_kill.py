@@ -70,6 +70,30 @@ class TestKillSwitch(unittest.TestCase):
         self.assertTrue(state.tripped)
         self.assertEqual(state.layer, "auto")
 
+    def test_cli_reset_logs_event_in_trace(self):
+        # SAFETY.md promise: the reset itself is logged with its reason.
+        from argparse import Namespace
+
+        from agent.__main__ import _cmd_reset
+        from agent.trace import TraceWriter, verify_trace
+
+        TraceWriter(self.run_dir / "trace.jsonl", "test-run").append(
+            "run_start", {"seed": 7}
+        )
+        self.switch.trip("file", "flag present", tick=1)
+        rc = _cmd_reset(Namespace(
+            run_dir=str(self.run_dir), runs_dir="runs",
+            reason="demo done",
+        ))
+        self.assertEqual(rc, 0)
+        text = (self.run_dir / "trace.jsonl").read_text(encoding="utf-8")
+        self.assertIn('"reset"', text)
+        self.assertIn("demo done", text)
+        ok, seq, _ = verify_trace(self.run_dir / "trace.jsonl")
+        self.assertTrue(ok)
+        self.assertEqual(seq, 2)
+        self.assertFalse(KillSwitch(self.run_dir).is_tripped())
+
 
 if __name__ == "__main__":
     unittest.main()
