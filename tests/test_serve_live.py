@@ -73,6 +73,29 @@ class TestPublicBind(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_positions_table_names_the_symbol(self):
+        # Two-symbol portfolio: a row that does not say which symbol
+        # it is would be ambiguous (a 2732 entry is ETH, 43745 is BTC).
+        from agent.serve import render_dashboard
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run-1"
+            run_dir.mkdir()
+            (run_dir / "status.json").write_text(
+                '{"run_id": "run-1", "tick": 212, "price": 44025.0,'
+                ' "equity": 10008.17, "pnl": 8.17, "trades_opened": 5,'
+                ' "blocked_injections": 1, "kill_tripped": false,'
+                ' "kill_reason": "",'
+                ' "positions": [{"symbol": "ETH/USD", "side": "short",'
+                ' "size": 0.0731, "entry": 2732, "stop": 2790,'
+                ' "target": 2658}]}',
+                encoding="utf-8",
+            )
+            (run_dir / "trace.jsonl").write_text("", encoding="utf-8")
+            page = render_dashboard(Path(tmp))
+        self.assertIn("<th>Symbol</th>", page)
+        self.assertIn("ETH/USD", page)
+
 
 if __name__ == "__main__":
     unittest.main()

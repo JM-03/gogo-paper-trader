@@ -115,11 +115,12 @@ def render_dashboard(runs_dir: Path) -> str:
     kill_reason = html.escape(str(status.get("kill_reason", "")))
     positions = status.get("positions", [])
     pos_rows = "".join(
-        f"<tr><td>{html.escape(str(p.get('side', '')))}</td>"
+        f"<tr><td>{html.escape(str(p.get('symbol', '')))}</td>"
+        f"<td>{html.escape(str(p.get('side', '')))}</td>"
         f"<td>{p.get('size', ''):.4f}</td><td>{p.get('entry', ''):.0f}</td>"
         f"<td>{p.get('stop', ''):.0f}</td><td>{p.get('target', ''):.0f}</td></tr>"
         for p in positions
-    ) or '<tr><td colspan="5">No open positions.</td></tr>'
+    ) or '<tr><td colspan="6">No open positions.</td></tr>'
     trace_html = "<br>".join(html.escape(line) for line in trace_lines) or "No trace lines yet."
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -143,7 +144,7 @@ Blocked injections: {html.escape(str(status.get("blocked_injections", "—")))}<
 </form>
 <h2>Equity</h2>{spark}
 <h2>Open positions</h2>
-<table><tr><th>Side</th><th>Size</th><th>Entry</th><th>Stop</th><th>Target</th></tr>
+<table><tr><th>Symbol</th><th>Side</th><th>Size</th><th>Entry</th><th>Stop</th><th>Target</th></tr>
 {pos_rows}</table>
 <h2>Recent trace</h2><pre>{trace_html}</pre>
 <p>Cost so far: $0 (mock mode, stdlib only). Paper only — no real money.</p>
