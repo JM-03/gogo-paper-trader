@@ -131,7 +131,7 @@ with `python -m agent traps traps/`.
 
 Rehearsed from a clean clone (see `runs/example/` for the trace).
 Re-measured 29 Nov 2026 from a fresh clone of the pushed repo
-(code commit `1bfb824`): clone 1.1 s, `python3 -m venv .venv` 4.2 s,
+(code commit `30a381e`): clone 1.1 s, `python3 -m venv .venv` 4.2 s,
 `pip install -r requirements.txt` 0.5 s, first run 0.3 s — **~6 s from
 clone to first run**. All numbers below are measured, not claimed:
 
