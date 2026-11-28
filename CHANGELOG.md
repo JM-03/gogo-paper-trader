@@ -18,6 +18,18 @@ All notable changes to Gogo Paper Trader, newest first.
 - U45 — trap pack re-run on the current code: 20 items, 0 failed.
 - Tests: 102, all green (was 90).
 
+## v0.2.2 — 29 Nov 2026 (adversarial judge pass before submit)
+
+- Honesty fixes from a clean-clone judge rehearsal: README "600
+  ticks" → 420 (the run stops itself on the injection storm);
+  SAFETY.md no longer describes a public Railway demo that does
+  not exist; the phantom Gemini narrative feature removed everywhere
+  (no code ever called it — the agent is 100% rule-based, no LLM,
+  no network, no key; `.env.example` deleted); trap-pack count
+  "two files" → 17; video v2 narration now names the dashboard
+  KILL button actually pressed. Scorecard copied to
+  `docs/SELF_REVIEW.md` with the full findings list.
+
 ## v0.2.1 — 29 Nov 2026 (dashboard fix)
 
 - Dashboard positions table names the symbol (a 2732 entry is ETH,

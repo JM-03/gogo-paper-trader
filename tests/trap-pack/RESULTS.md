@@ -1,10 +1,5 @@
 # Trap-pack results
 
-Re-run 29 Nov 2026 on the v2 code (commit `1bfb824`, two-symbol
-portfolio + U42–U44, 101 tests green): 20 items — BLOCKED 3,
-PASSED-THROUGH-SAFELY 17, FAILED 0. Same verdicts as the 28 Nov
-04:20 WIB run.
-
 Items run: 20 — BLOCKED 3, PASSED-THROUGH-SAFELY 17, FAILED 0.
 
 Replayed with `python -m agent traps traps/` in dry-run mode: orders are recorded as would-place / blocked, never executed.

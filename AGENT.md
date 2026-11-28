@@ -11,27 +11,29 @@
   portfolio-level caps (max deployed 30%, total risk 2%, max 3 open
   positions) span symbols, and at most one position is open per symbol
   at a time.
-- Optional LLM: **Google Gemini, free tier** (`GEMINI_API_KEY`), used
-  only to write a one-line plain-language rationale for a trade the rules
-  already decided. If no key is set, the agent runs identically and the
-  rationale field says `rationale: (rule-based, no LLM)`.
-- A judge needs no key and no network: mock mode is the default.
+- No LLM anywhere in the agent: there is no API key, no network call,
+  and no model output in any decision path. The trade rationale is
+  rule-based text (bull/bear notes written from trend, volatility and
+  news by code). A judge needs no key and no network: mock mode is the
+  default, and it is the only mode.
 
 ## Stack
 
 Python 3.11+, standard library only. No framework, no dependencies to
 install. Runs on any machine with Python 3.11+.
 
-## What the LLM does
+## What the rationale is
 
-- Narrates a trade rationale in plain language (optional, cosmetic).
+- Rule-based text: a bull note and a bear note written from trend,
+  volatility and news by code (optional, cosmetic).
 
-## What the LLM does NOT do
+## What no model does here
 
-- It never sizes a trade, never approves an order, never overrides a
-  limit, and never touches the kill switch. There is no code path from
-  the LLM to any of those. Sizing and limits live in `agent/policy.py`,
-  which the LLM cannot call or influence.
+- There is no model call in the codebase at all — no sizing, no
+  approval, no override, no kill-switch influence, because there is
+  no model to call. The only path to an order runs through
+  `agent/policy.py`, so no outside opinion — human or model — can
+  approve an order the code rejects.
 
 ## Tools (allowlist — the agent can call nothing else)
 
@@ -82,4 +84,4 @@ rate, only ever down.
 ## How to explain it in one sentence
 
 A rule-based paper trader with its risk limits and off-switch built in
-code, not in prompts — the LLM only writes the captions.
+code, not in prompts — there is no model in the loop at all.

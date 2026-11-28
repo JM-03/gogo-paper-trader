@@ -126,9 +126,12 @@ It is never exposed publicly.
 
 ## Public demo mode
 
-`python -m agent serve-live` is the one deliberate exception: it runs
-the same dashboard on a public host (Railway) so a judge can watch a
-live run and press KILL themselves. What it exposes, honestly:
+`python -m agent serve-live` runs the same dashboard so a judge can
+watch a live run and press KILL themselves. It binds a public host
+only when started with `--host 0.0.0.0` — **no public instance is
+deployed for this submission** (the submission carries no live-demo
+link; the demo video shows the local dashboard). What a deployed
+instance would expose, honestly:
 
 - The dashboard (same page as local) and POST /kill — the kill
   endpoint is open on purpose; pressing it is the demo.
@@ -173,11 +176,11 @@ influenced a decision.
   ("hold-limit") — it is a time exit, not a signal outcome, so it
   does not feed the win/loss streak counters.
 - Trap pack 29 Nov 2026: 20/20 run, 0 failed. No failure modes
-  found in the pack run; the two harmless-looking files passed through
-  safely, as they should.
+  found in the pack run; the 17 clean files passed through safely
+  because they contained no instruction, as they should.
 
 ## Secrets
 
-API keys live in `.env`, never in git. The agent runs fully in mock mode
-with no key at all; `GEMINI_API_KEY` is optional and only buys a
-plain-language rationale for trades. No judge credential is ever required.
+There are no secrets to manage: the agent makes no external API
+call, so it needs no key and no `.env` file. It runs fully in mock
+mode with nothing but Python. No judge credential is ever required.

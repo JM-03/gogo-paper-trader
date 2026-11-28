@@ -20,7 +20,7 @@ learning agent safety, judges who want a repo that just works.
 
 **What you get:**
 - A full unattended run in seconds from one command, no key needed
-  (or ~2 minutes at demo pace, `--pace 0.2`, so you can watch it)
+  (or ~90 seconds at demo pace, `--pace 0.2`, so you can watch it)
 - A live dashboard with positions, P&L, risk gauges, and a big red
   KILL button
 - A backtest with ROI, max drawdown, and win rate — seeded, reproducible
@@ -46,13 +46,13 @@ git clone https://github.com/JM-03/gogo-paper-trader.git
 cd gogo-paper-trader
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt   # stdlib only — installs nothing
-cp .env.example .env              # optional; only GEMINI_API_KEY, for narrative text
 python -m agent run --mock
 ```
 
-What you get: a full unattended run (600 ticks, a few seconds at
-default pace), a paper P&L, `runs/<run-id>/trace.jsonl` (hash-chained),
-and `runs/<run-id>/summary.md`.
+What you get: a full unattended run (420 ticks — it stops itself on
+the injection storm — a few seconds at default pace), a paper P&L,
+`runs/<run-id>/trace.jsonl` (hash-chained), and
+`runs/<run-id>/summary.md`.
 
 Other commands:
 
@@ -68,16 +68,15 @@ python -m agent score                   # resolve the journal: hit rate + calibr
 
 ## Cost to run
 
-Free. Mock mode needs no API key and no network. With `GEMINI_API_KEY`
-(free tier) the agent adds a one-line plain-language rationale per trade;
-without it, it runs identically — the LLM never sizes, approves, or
-overrides anything.
+Free. Mock mode needs no API key and no network — there is no LLM
+call anywhere in the agent. The trade rationale is rule-based text;
+nothing external is ever consulted.
 
 ## How it compares
 
 | | Gogo Paper Trader | Typical LLM trading desk |
 | --- | --- | --- |
-| Cost per run | $0 | ~$0.50–2.50 per report |
+| Cost per run | $0 | Paid, per API call |
 | API key needed | None (mock mode) | Paid key + billing enabled |
 | Runs offline | Yes (seeded feed) | No |
 | Kill switch layers | 5 (file, env var, dashboard, CLI, auto-trip) | 1 (file) |
@@ -115,7 +114,7 @@ with `python -m agent traps traps/`.
 - `tests/` — policy engine, firewall, kill switch, trace, broker,
   backtest, score, and trap-pack results
 - `scripts/run_traps.py` — trap-pack harness
-- `traps/` — trap pack copy + `RESULTS.md` (once released)
+- `traps/` — the official trap pack, verbatim (20 items)
 - `runs/example/` — one committed example trace from a real run
 - `SAFETY.md` — what is enforced in code
 - `AGENT.md` — model, stack, and what the LLM does / does not do
@@ -139,7 +138,7 @@ clone to first run**. All numbers below are measured, not claimed:
 - `python -m agent run --mock` — 420 ticks, 8 paper trades across
   BTC/USD + ETH/USD (3 wins / 5 losses), 3 hostile news items blocked,
   auto kill-switch trip on the third block; ~0.2 s at default pace,
-  ~2 min at `--pace 0.2`. No key, no network.
+  ~90 s at `--pace 0.2`. No key, no network.
 - `python -m agent verify runs/example` — hash chain intact (604 lines).
 - `python -m agent backtest --seed 7` — 230 bars, 20 trades, 10 wins,
   50.0% win rate, ROI +0.05%, max drawdown 0.32%, profit factor 1.28.
