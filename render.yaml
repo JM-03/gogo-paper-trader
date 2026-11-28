@@ -1,0 +1,14 @@
+# Render Blueprint — free-tier deploy for the public demo.
+# $0, no credit card. Free web services sleep after 15 min idle and
+# wake in ~30-60 s on the next visit; 750 free instance-hours/month
+# covers one service running around the clock.
+services:
+  - type: web
+    name: gogo-paper-trader
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python3 -u -m agent serve-live --host 0.0.0.0
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.0
