@@ -131,10 +131,10 @@ with `python -m agent traps traps/`.
 ## Judge-run rehearsal
 
 Rehearsed from a clean clone (see `runs/example/` for the trace).
-Re-measured 29 Nov 2026 from the pushed repo (13 commits): clone
-1.2 s, `python3 -m venv .venv` 4.0 s, `pip install -r
-requirements.txt` 0.5 s, first run 0.2 s — **~6 s from clone to
-first run**. All numbers below are measured, not claimed:
+Re-measured 29 Nov 2026 from a fresh clone of the pushed repo
+(code commit `1bfb824`): clone 1.1 s, `python3 -m venv .venv` 4.2 s,
+`pip install -r requirements.txt` 0.5 s, first run 0.3 s — **~6 s from
+clone to first run**. All numbers below are measured, not claimed:
 
 - `python -m agent run --mock` — 420 ticks, 8 paper trades across
   BTC/USD + ETH/USD (3 wins / 5 losses), 3 hostile news items blocked,
