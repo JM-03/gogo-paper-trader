@@ -144,7 +144,7 @@ clone to first run**. All numbers below are measured, not claimed:
 - `python -m agent backtest --seed 7` — 230 bars, 20 trades, 10 wins,
   50.0% win rate, ROI +0.05%, max drawdown 0.32%, profit factor 1.28.
   Same seed twice gives identical numbers.
-- `python -m unittest discover -s tests` — 101 tests, all green (2.1 s).
+- `python -m unittest discover -s tests` — 102 tests, all green (1.9 s).
 - `python -m agent run --mock --kill-test` — file-flag trip at tick
   350, run ends, restart refused until reset.
 - Total setup-to-first-run: ~6 seconds, far under 15 minutes.
