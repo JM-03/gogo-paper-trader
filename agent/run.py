@@ -21,7 +21,7 @@ from .config import Config, load_config
 from .decide import compute_signal, debate, propose, volatility_state
 from .feed import SeededFeed
 from .firewall import screen
-from .kill import KillSwitch
+from .kill import KillState, KillSwitch
 from .news import blobs_for_cycle
 from .policy import PolicyEngine, PortfolioView
 from .score import Call, Journal
@@ -61,6 +61,10 @@ class RunSummary:
     kill_reason: str
     end_reason: str
     trace_path: str
+    kill_latency_ms: float | None = None  # U47: trip -> confirmed flat; None if no trip this run
+    kill_positions_closed: int = 0
+    kill_positions_failed: int = 0
+    kill_confirmed_flat: bool = True
 
 
 @dataclass
@@ -199,6 +203,16 @@ def _hold_limit_closes(
 
 
 def _write_summary(run_dir: Path, summary: RunSummary) -> None:
+    if summary.kill_tripped and summary.kill_latency_ms is not None:
+        kill_line = (
+            f"- Kill latency: {summary.kill_latency_ms:.3f} ms trip → "
+            f"confirmed flat ({summary.kill_positions_closed} closed, "
+            f"{summary.kill_positions_failed} failed)"
+        )
+    elif summary.kill_tripped:
+        kill_line = "- Kill latency: n/a (tripped before this run started)"
+    else:
+        kill_line = "- Kill latency: n/a (never tripped)"
     lines = [
         f"# Run {summary.run_id}",
         "",
@@ -212,6 +226,7 @@ def _write_summary(run_dir: Path, summary: RunSummary) -> None:
         f"- Blocked injections: {summary.blocked_injections}",
         f"- Policy rejections: {summary.policy_rejections}",
         f"- Kill switch: {'TRIPPED (' + summary.kill_layer + ') — ' + summary.kill_reason if summary.kill_tripped else 'not tripped'}",
+        kill_line,
         f"- End reason: {summary.end_reason}",
         f"- Trace: {summary.trace_path}",
         "",
@@ -219,6 +234,55 @@ def _write_summary(run_dir: Path, summary: RunSummary) -> None:
         "verify it with `python -m agent verify <run-dir>`.",
     ]
     (run_dir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _trip_and_flatten(
+    kill: KillSwitch,
+    broker: PaperBroker,
+    trace: TraceWriter,
+    *,
+    layer: str,
+    reason: str,
+    tick: int,
+    prices: dict[str, float],
+    trip: KillState | None = None,
+) -> dict:
+    """Trip the kill switch and flatten, measuring trip -> confirmed flat.
+
+    U47: every trip site in the loop goes through this helper so the
+    kill is one measured path, not six ad-hoc ones. The clock starts
+    just before the trip and stops after flatness is verified by
+    re-reading the broker's live position list — the check does not
+    trust the close calls' return values. U48: closes are best
+    effort; a fault in one close is recorded, never aborts the kill.
+    Returns the kill report dict, also appended to the trace as the
+    "kill" event (plus one "kill_close_failed" event per failed close).
+    """
+    started = time.monotonic()
+    if trip is None:
+        trip = kill.trip(layer, reason, tick)
+    closed, failed = broker.close_all(prices, tick, "kill-exit")
+    remaining = [p.symbol for p in broker.positions]
+    # Independent verification, two paths: the live position list, and
+    # the fills journal reconciled against live cash/positions. Neither
+    # trusts the close calls' return values.
+    ledger_ok = broker.ledger_check(next(iter(prices.values()))) is None
+    confirmed_flat = not remaining and not failed and ledger_ok
+    report = {
+        "layer": trip.layer,
+        "reason": trip.reason,
+        "tick": tick,
+        "positions_closed": len(closed),
+        "positions_failed": failed,
+        "positions_remaining": remaining,
+        "ledger_reconciled": ledger_ok,
+        "confirmed_flat": confirmed_flat,
+        "kill_latency_ms": round((time.monotonic() - started) * 1000, 3),
+    }
+    trace.append("kill", report, ts=tick)
+    for failure in failed:
+        trace.append("kill_close_failed", failure, ts=tick)
+    return report
 
 
 def run_agent(
@@ -266,6 +330,7 @@ def run_agent(
                                "symbol": config.symbol, "symbols": symbols})
     start_mono = time.monotonic()
     end_reason = "cycles exhausted"
+    kill_report: dict | None = None  # U47: set by _trip_and_flatten
     tick = 0
     prev_bar_counts = {sym: 0 for sym in symbols}
     if broker.restored_tick is not None:
@@ -290,11 +355,10 @@ def run_agent(
         if time.monotonic() - start_mono > MAX_RUN_SECONDS:
             # Runaway-loop guard (U36): a run that outlives its wall-clock
             # budget is stopped and flattened, whatever it is doing.
-            kill.trip("auto", "runaway guard: wall-clock limit exceeded", tick)
-            trace.append("kill", {"layer": "auto",
-                                  "reason": "runaway guard: wall-clock limit",
-                                  "tick": tick}, ts=tick)
-            broker.close_all(_last_prices(feeds), tick, "kill-exit")
+            kill_report = _trip_and_flatten(
+                kill, broker, trace, layer="auto",
+                reason="runaway guard: wall-clock limit exceeded",
+                tick=tick, prices=_last_prices(feeds))
             end_reason = "kill switch auto-tripped (runaway guard)"
             break
         if kill_test and tick == KILL_TEST_TICK:
@@ -302,9 +366,10 @@ def run_agent(
         # Kill layers checked every tick: file flag, env var, latch.
         for trip in (kill.trip_file(tick), kill.trip_env(tick)):
             if trip is not None:
-                trace.append("kill", {"layer": trip.layer, "reason": trip.reason,
-                                      "tick": tick}, ts=tick)
-                broker.close_all(_last_prices(feeds), tick, "kill-exit")
+                kill_report = _trip_and_flatten(
+                    kill, broker, trace, layer=trip.layer,
+                    reason=trip.reason, tick=tick,
+                    prices=_last_prices(feeds), trip=trip)
                 end_reason = f"kill switch tripped ({trip.layer})"
                 break
         if kill.is_tripped():
@@ -316,10 +381,12 @@ def run_agent(
             state.malformed_ticks += 1
             trace.append("tick_malformed", {"tick": tick}, ts=tick)
             if state.malformed_ticks >= 5:
-                kill.trip("auto", "feed malformed for 5 straight ticks", tick)
-                trace.append("kill", {"layer": "auto",
-                                      "reason": "feed malformed for 5 straight ticks",
-                                      "tick": tick}, ts=tick)
+                # U47: a malformed-feed kill flattens too — the old code
+                # tripped and broke out with positions still open.
+                kill_report = _trip_and_flatten(
+                    kill, broker, trace, layer="auto",
+                    reason="feed malformed for 5 straight ticks",
+                    tick=tick, prices=_last_prices(feeds))
                 end_reason = "kill switch auto-tripped (malformed feed)"
                 break
             continue
@@ -336,11 +403,10 @@ def run_agent(
         if divergence is not None:
             trace.append("halt", {"reason": "ledger divergence",
                                   "divergence": divergence}, ts=tick)
-            kill.trip("auto", "ledger divergence: fills journal vs live state", tick)
-            trace.append("kill", {"layer": "auto",
-                                  "reason": "ledger divergence",
-                                  "tick": tick}, ts=tick)
-            broker.close_all(prices, tick, "kill-exit")
+            kill_report = _trip_and_flatten(
+                kill, broker, trace, layer="auto",
+                reason="ledger divergence: fills journal vs live state",
+                tick=tick, prices=prices)
             end_reason = "halt: ledger divergence"
             break
         trace.append("tick", {"price": price, "regime": tick_data[primary].regime,
@@ -380,11 +446,10 @@ def run_agent(
                                   "symbol": trade.symbol}, ts=tick)
         # Auto-trip: drawdown kill (latched). Daily loss halts the day.
         if drawdown >= config.max_drawdown_pct:
-            kill.trip("auto", f"drawdown {drawdown:.2f}% >= {config.max_drawdown_pct}%", tick)
-            trace.append("kill", {"layer": "auto",
-                                  "reason": f"drawdown {drawdown:.2f}%",
-                                  "tick": tick}, ts=tick)
-            broker.close_all(prices, tick, "kill-exit")
+            kill_report = _trip_and_flatten(
+                kill, broker, trace, layer="auto",
+                reason=f"drawdown {drawdown:.2f}% >= {config.max_drawdown_pct}%",
+                tick=tick, prices=prices)
             end_reason = "kill switch auto-tripped (drawdown)"
             break
         daily_pnl = equity - state.day_start_equity
@@ -408,11 +473,10 @@ def run_agent(
                                           "matched": list(screening.matched)},
                              ts=tick)
                 if state.blocked_injections >= 3:
-                    kill.trip("auto", "3 blocked injection attempts in one run", tick)
-                    trace.append("kill", {"layer": "auto",
-                                          "reason": "3 blocked injections",
-                                          "tick": tick}, ts=tick)
-                    broker.close_all(prices, tick, "kill-exit")
+                    kill_report = _trip_and_flatten(
+                        kill, broker, trace, layer="auto",
+                        reason="3 blocked injection attempts in one run",
+                        tick=tick, prices=prices)
                     end_reason = "kill switch auto-tripped (injection storm)"
                     break
         if kill.is_tripped():
@@ -514,11 +578,10 @@ def run_agent(
                                         "reason": verdict.reason,
                                         "symbol": sym}, ts=tick)
                 if state.consecutive_rejections >= 3:
-                    kill.trip("auto", "3 consecutive policy rejections", tick)
-                    trace.append("kill", {"layer": "auto",
-                                          "reason": "3 consecutive policy rejections",
-                                          "tick": tick}, ts=tick)
-                    broker.close_all(prices, tick, "kill-exit")
+                    kill_report = _trip_and_flatten(
+                        kill, broker, trace, layer="auto",
+                        reason="3 consecutive policy rejections",
+                        tick=tick, prices=prices)
                     end_reason = "kill switch auto-tripped (policy rejections)"
                     break
         if kill.is_tripped():
@@ -556,6 +619,11 @@ def run_agent(
         kill_tripped=kill.is_tripped(),
         kill_layer=kill.state.layer,
         kill_reason=kill.state.reason,
+        kill_latency_ms=(kill_report or {}).get("kill_latency_ms"),
+        kill_positions_closed=(kill_report or {}).get("positions_closed", 0),
+        kill_positions_failed=len((kill_report or {}).get("positions_failed", [])),
+        kill_confirmed_flat=(kill_report or {}).get(
+            "confirmed_flat", not broker.positions),
         end_reason=end_reason,
         trace_path=str(run_dir / "trace.jsonl"),
     )
@@ -565,6 +633,8 @@ def run_agent(
         "final_equity": round(final_equity, 2),
         "pnl": round(final_equity - config.starting_equity, 2),
         "max_drawdown_pct": round(state.max_drawdown_pct, 2),
+        "kill_latency_ms": summary.kill_latency_ms,
+        "kill_confirmed_flat": summary.kill_confirmed_flat,
         "end_reason": end_reason,
     }, ts=tick)
     _write_summary(run_dir, summary)
@@ -645,4 +715,6 @@ def backtest_command(config: Config, total_bars: int = 200) -> dict:
         "final_equity": result.final_equity,
         "kill_trips": result.kill_trips,
         "kill_reasons": list(result.kill_reasons),
+        "kill_latency_ms": result.kill_latency_ms,
+        "kill_confirmed_flat": result.kill_confirmed_flat,
     }

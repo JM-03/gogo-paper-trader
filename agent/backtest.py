@@ -9,6 +9,7 @@ rate, profit factor, trade count.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 
 from .broker import PaperBroker
@@ -38,6 +39,8 @@ class BacktestResult:
     final_equity: float
     kill_trips: int = 0  # U31: kill rules apply in backtest too, and are reported
     kill_reasons: tuple[str, ...] = ()
+    kill_latency_ms: float | None = None  # U47: trip -> confirmed flat
+    kill_confirmed_flat: bool = True
 
 
 def _embargo() -> int:
@@ -69,6 +72,8 @@ def run_backtest(config: Config, total_bars: int = 200) -> BacktestResult:
     wins = 0
     tick = 0
     kill_trips: list[str] = []
+    kill_latency_ms: float | None = None
+    kill_confirmed_flat = True
     # Drive the feed until enough bars exist for the test segment.
     while len(feed.bars) < total_bars + embargo:
         tick_data = feed.tick()
@@ -95,12 +100,19 @@ def run_backtest(config: Config, total_bars: int = 200) -> BacktestResult:
         # kill switch works; a backtest that ignores the kill rules
         # overstates what the agent would actually have done.
         if drawdown >= config.max_drawdown_pct:
-            broker.close_all(price, tick, "kill-exit")
+            # U47/U48: same measured, best-effort flatten as a live run.
+            started = time.monotonic()
+            _, failed = broker.close_all(price, tick, "kill-exit")
+            kill_latency_ms = (time.monotonic() - started) * 1000.0
+            kill_confirmed_flat = not failed and not broker.positions
             kill_trips.append("drawdown")
             break
         session_pnl = equity - config.starting_equity
         if session_pnl <= -config.daily_loss_pct / 100.0 * config.starting_equity:
-            broker.close_all(price, tick, "kill-exit")
+            started = time.monotonic()
+            _, failed = broker.close_all(price, tick, "kill-exit")
+            kill_latency_ms = (time.monotonic() - started) * 1000.0
+            kill_confirmed_flat = not failed and not broker.positions
             kill_trips.append("daily loss")
             break
         signal = compute_signal(bars, config)
@@ -166,4 +178,6 @@ def run_backtest(config: Config, total_bars: int = 200) -> BacktestResult:
         final_equity=final_equity,
         kill_trips=len(kill_trips),
         kill_reasons=tuple(kill_trips),
+        kill_latency_ms=kill_latency_ms,
+        kill_confirmed_flat=kill_confirmed_flat,
     )

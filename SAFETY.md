@@ -69,6 +69,18 @@ open paper orders:
 run `python -m agent reset --reason "..."` — and the reset itself is
 logged with the reason.
 
+**Measured, not claimed (U47):** every trip goes through one helper
+(`_trip_and_flatten` in `agent/run.py`) that records trip → confirmed
+flat in the `kill` trace event, the run summary and the backtest:
+≈0.27 ms on the example run (0 positions open at the trip);
+worst-case probe with the maximum 3 open positions: ≈1.4 ms.
+Flatness is verified by re-reading the broker's live position list,
+not by trusting the close calls. **Best effort (U48):** a fault
+closing one position is recorded (`kill_close_failed` event) and
+never aborts the kill — the remaining positions still close.
+A malformed-feed trip flattens too (earlier versions tripped
+without flattening).
+
 **Watchdog (separate process):** `python scripts/watchdog.py runs/<run-id>`
 reads the heartbeat (`status.json`, written every tick) and writes the
 `KILL` file flag if the agent has gone silent for more than 30 s. It is

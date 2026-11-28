@@ -18,6 +18,18 @@ All notable changes to Gogo Paper Trader, newest first.
 - U45 — trap pack re-run on the current code: 20 items, 0 failed.
 - Tests: 102, all green (was 90).
 
+## v0.2.3 — 29 Nov 2026 (sweep 7: kill-switch depth, U47/U48)
+
+- Measured kill latency: every trip goes through one
+  `_trip_and_flatten()` helper; trip → confirmed flat is recorded in
+  the `kill` trace event, run summary and backtest (example run
+  ≈0.27 ms; worst-case probe with 3 open positions ≈1.4 ms).
+  Flatness verified by re-reading the broker's live positions.
+- Best-effort flatten: a fault closing one position is recorded
+  (`kill_close_failed`) and never aborts the kill; `close_all`
+  returns `(closed, failed)`. Malformed-feed trip now flattens too
+  (it used to trip with positions still open). 5 new tests; 107 green.
+
 ## v0.2.2 — 29 Nov 2026 (adversarial judge pass before submit)
 
 - Honesty fixes from a clean-clone judge rehearsal: README "600

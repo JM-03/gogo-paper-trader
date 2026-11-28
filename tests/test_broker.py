@@ -71,8 +71,9 @@ class TestPaperBroker(unittest.TestCase):
                                   49000.0, 51500.0, tick=1, atr=1000.0)
         self.broker.open_position("BTC/USD", "short", 0.05, 50000.0,
                                   51000.0, 48500.0, tick=1, atr=1000.0)
-        trades = self.broker.close_all(50500.0, tick=2, reason="kill-exit")
+        trades, failed = self.broker.close_all(50500.0, tick=2, reason="kill-exit")
         self.assertEqual(len(trades), 2)
+        self.assertEqual(failed, [])
         self.assertEqual(self.broker.positions, [])
 
     def test_invalid_side_rejected(self):

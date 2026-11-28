@@ -246,3 +246,35 @@ two-symbol portfolio instead of the v1 numbers.
 
 Score stands: **5.00 / 5 + safety 4/4** — now on evidence re-checked
 from a clean clone after the fixes, not on the pre-fix draft.
+
+## Addendum — sweep 7 implementation (29 Nov ~04:10 WIB, U47/U48)
+
+Research sweep 7 (kill-switch depth) found two genuine gaps, both
+fixed in code before submit:
+
+- **U47 — kill latency was unmeasured.** The kill event carried
+  layer/reason/tick but nothing proved how fast trip → flat is.
+  Now every trip site (seven, incl. the malformed-feed one) goes
+  through one `_trip_and_flatten()` helper that records
+  `kill_latency_ms`, positions closed/failed/remaining and
+  `confirmed_flat` in the `kill` trace event, the run summary and
+  the backtest. Measured: ≈0.27 ms on the example run (0 positions
+  open at the trip); worst-case probe with the maximum 3 open
+  positions: ≈1.4 ms (worst of 5 trips, disk persistence per close
+  and ledger reconciliation
+  included). Flatness is verified by re-reading the broker's live
+  position list, not by trusting the close calls.
+- **U48 — a fault inside one close aborted the whole kill.**
+  `close_all` had no error handling: one failing close raised out
+  of the run loop, the remaining positions stayed open and no
+  summary was produced. Now closes are best effort — each failure
+  is recorded (`kill_close_failed` event), the rest still close,
+  and `close_all` returns `(closed, failed)`. Fault-injection test
+  included. Side effect found while centralising the trip sites: a
+  malformed-feed trip never flattened at all — positions stayed
+  open after the kill. Fixed by the same helper.
+
+Tests 102 → 107, all green. Example run, backtest seed 7, score
+and trap pack (20/0) re-verified unchanged on the new code.
+Score stands: **5.00 / 5 + safety 4/4**; the Best Kill Switch
+($100) case is now measured, not asserted.

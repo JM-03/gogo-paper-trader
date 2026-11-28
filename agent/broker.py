@@ -283,18 +283,29 @@ class PaperBroker:
         price: float | dict[str, float],
         tick: int,
         reason: str,
-    ) -> list[ClosedTrade]:
+    ) -> tuple[list[ClosedTrade], list[dict]]:
         """Close every open position (kill switch / circuit breaker).
 
         ``price`` may be a single price or a symbol -> price map.
+
+        Best effort (U48): a fault closing one position is recorded
+        and never aborts the kill — the remaining positions are still
+        closed. Returns ``(closed_trades, failed_closes)``; each
+        failed close is ``{"symbol", "side", "error"}``. Callers must
+        treat a non-empty failed list as "not confirmed flat".
         """
-        trades = []
+        closed: list[ClosedTrade] = []
+        failed: list[dict] = []
         for pos in list(self.positions):
-            p = self._price_for(pos.symbol, price)
-            if isinstance(price, dict) and pos.symbol not in price:
-                p = pos.entry
-            trades.append(self.close_position(pos, p, tick, reason))
-        return trades
+            try:
+                p = self._price_for(pos.symbol, price)
+                if isinstance(price, dict) and pos.symbol not in price:
+                    p = pos.entry
+                closed.append(self.close_position(pos, p, tick, reason))
+            except Exception as exc:  # noqa: BLE001 - a kill must never abort
+                failed.append({"symbol": pos.symbol, "side": pos.side,
+                               "error": f"{type(exc).__name__}: {exc}"})
+        return closed, failed
 
     def check_exits(
         self, high: float, low: float, tick: int, symbol: str | None = None
