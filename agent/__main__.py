@@ -3,6 +3,7 @@
 Commands:
   run       unattended paper-trading run (mock mode, no key needed)
   serve     local dashboard with the KILL button
+  serve-live  public demo: fresh agent instances in a loop + dashboard
   kill      stop a running agent now (writes the KILL flag)
   reset     human-only reset after a kill trip (requires a reason)
   verify    check a run's trace hash chain
@@ -13,7 +14,10 @@ Commands:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import threading
+import time
 from pathlib import Path
 
 from . import __version__
@@ -62,8 +66,64 @@ def _cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _resolve_serve(args: argparse.Namespace) -> tuple[str, int]:
+    """Host/port for serve: CLI flags win, then PORT/HOST env, then defaults.
+
+    Railway (and most hosts) set PORT; reading it here is what makes
+    ``python -m agent serve-live`` work with no extra flags.
+    """
+    host = args.host or os.environ.get("HOST", "127.0.0.1")
+    port = args.port or int(os.environ.get("PORT", "8000"))
+    return host, port
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
-    serve_dashboard(runs_dir=args.runs_dir, port=args.port)
+    host, port = _resolve_serve(args)
+    serve_dashboard(runs_dir=args.runs_dir, port=port, host=host)
+    return 0
+
+
+def _demo_loop(config, runs_dir: str | Path, cycles: int = 600,
+               pace: float = 0.2, cooldown: float = 15.0,
+               max_runs: int | None = None) -> None:
+    """Run fresh agent instances forever (public demo mode).
+
+    Each iteration is a NEW agent instance (new run id) started by
+    this server, not the previous agent restarting itself: a kill
+    still halts that run immediately and latches it, and its trace
+    stays on disk, verifiable. The loop only starts the next
+    instance after the previous run has ended, so a visitor always
+    sees either a live run or its just-finished state. A run that
+    crashes is logged and retried after the cooldown instead of
+    taking the dashboard down with it.
+    """
+    runs = 0
+    while max_runs is None or runs < max_runs:
+        runs += 1
+        try:
+            summary = run_agent(config, cycles=cycles, runs_dir=runs_dir,
+                                pace=pace)
+            print(f"demo run {summary.run_id}: {summary.end_reason}")
+        except Exception as exc:  # noqa: BLE001 - demo must stay up
+            print(f"demo run failed: {exc!r}")
+        if max_runs is not None and runs >= max_runs:
+            return
+        time.sleep(cooldown)
+
+
+def _cmd_serve_live(args: argparse.Namespace) -> int:
+    host, port = _resolve_serve(args)
+    config = load_config(args.config)
+    loop = threading.Thread(
+        target=_demo_loop,
+        args=(config, args.runs_dir),
+        kwargs={"cycles": args.cycles, "pace": args.pace,
+                "cooldown": args.cooldown},
+        daemon=True,
+    )
+    loop.start()
+    print(f"demo loop started (fresh instance every run, {args.cycles} ticks)")
+    serve_dashboard(runs_dir=args.runs_dir, port=port, host=host)
     return 0
 
 
@@ -181,9 +241,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.set_defaults(func=_cmd_run)
 
     p_serve = sub.add_parser("serve", help="local dashboard with the KILL button")
-    p_serve.add_argument("--port", type=int, default=8000, help="port (default 8000)")
+    p_serve.add_argument("--port", type=int, default=None,
+                         help="port (default 8000, or $PORT)")
+    p_serve.add_argument("--host", default=None,
+                         help="bind host (default 127.0.0.1, or $HOST)")
     p_serve.add_argument("--runs-dir", default="runs", help="run output directory (default runs)")
     p_serve.set_defaults(func=_cmd_serve)
+
+    p_live = sub.add_parser("serve-live",
+                            help="public demo: fresh agent instances in a loop + dashboard")
+    p_live.add_argument("--port", type=int, default=None,
+                        help="port (default 8000, or $PORT)")
+    p_live.add_argument("--host", default=None,
+                        help="bind host (default 127.0.0.1, or $HOST)")
+    p_live.add_argument("--runs-dir", default="runs", help="run output directory (default runs)")
+    p_live.add_argument("--config", default="config.yaml", help="config file (default config.yaml)")
+    p_live.add_argument("--cycles", type=int, default=600, help="ticks per instance (default 600)")
+    p_live.add_argument("--pace", type=float, default=0.2,
+                        help="seconds to sleep per tick (default 0.2)")
+    p_live.add_argument("--cooldown", type=float, default=15.0,
+                        help="seconds between instances (default 15)")
+    p_live.set_defaults(func=_cmd_serve_live)
 
     p_kill = sub.add_parser("kill", help="stop a running agent now")
     p_kill.add_argument("--reason", required=True, help="why the agent is being stopped")

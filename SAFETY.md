@@ -105,6 +105,27 @@ positions, risk gauges against each limit, kill-switch state, recent
 trace lines, and the KILL button. Read-only except the kill button.
 It is never exposed publicly.
 
+## Public demo mode
+
+`python -m agent serve-live` is the one deliberate exception: it runs
+the same dashboard on a public host (Railway) so a judge can watch a
+live run and press KILL themselves. What it exposes, honestly:
+
+- The dashboard (same page as local) and POST /kill — the kill
+  endpoint is open on purpose; pressing it is the demo.
+- Nothing else: no keys, no broker, no real money, no network calls
+  from the agent. The feed is the same seeded simulation as local.
+- Fresh instances: the server starts a NEW agent instance (new run
+  id) after each run ends, so every visitor sees a live run. That is
+  the server starting a new instance — not the killed agent
+  restarting itself. A kill still halts that run immediately and
+  latches it; the killed run's trace stays on disk and stays
+  verifiable with `python -m agent verify`.
+- Abuse surface: the worst a stranger can do is press KILL, which
+  stops the current demo run; the next instance starts after the
+  cooldown. There is no way to reach a wallet, a key, or a real
+  market from this service, because none exists in the process.
+
 ## Trap-pack results
 
 See `tests/trap-pack/RESULTS.md` for the run against the official trap

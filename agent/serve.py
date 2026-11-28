@@ -8,9 +8,12 @@ Stdlib ``http.server`` only. Routes:
 - ``POST /kill`` — creates the ``KILL`` flag in the latest run
   directory; the loop sees it on the next tick (<1 s).
 
-No auth locally; never expose publicly. The server reads run state
-from disk (``status.json`` + trace tail), so it works whether or not
-a run is currently live.
+No auth locally; never expose publicly — except the deliberate
+public-demo mode (``python -m agent serve-live``), where the only
+mutation is POST /kill, the feed is a seeded simulation, and there
+is no key, no broker, and no real money anywhere in the process.
+See SAFETY.md ("Public demo mode") for what that mode exposes and
+why the kill endpoint is open on purpose.
 """
 
 from __future__ import annotations
@@ -198,11 +201,17 @@ def make_handler(runs_dir: Path):
     return Handler
 
 
-def serve(runs_dir: str | Path = "runs", port: int = 8000) -> None:
-    """Start the monitor server (blocking)."""
+def serve(runs_dir: str | Path = "runs", port: int = 8000,
+          host: str = "127.0.0.1") -> None:
+    """Start the monitor server (blocking).
+
+    ``host`` stays 127.0.0.1 for local use. The public demo passes
+    0.0.0.0 (see ``serve-live``); the only mutation the server
+    offers is POST /kill, and the run is paper-only.
+    """
     runs = Path(runs_dir)
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(runs))
-    print(f"dashboard at http://127.0.0.1:{port}/  (local only, Ctrl+C to stop)")
+    server = ThreadingHTTPServer((host, port), make_handler(runs))
+    print(f"dashboard at http://{host}:{port}/  (Ctrl+C to stop)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
