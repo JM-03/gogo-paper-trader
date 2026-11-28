@@ -1,10 +1,10 @@
 # Run example
 
 - Ticks: 420
-- Trades opened: 5
-- Trades closed: 5 (2 wins / 3 losses)
-- Final equity: $9,995.95 (P&L $-4.05)
-- Max drawdown: 0.22%
+- Trades opened: 8
+- Trades closed: 8 (3 wins / 5 losses)
+- Final equity: $9,997.64 (P&L $-2.36)
+- Max drawdown: 0.15%
 - Blocked injections: 3
 - Policy rejections: 0
 - Kill switch: TRIPPED (auto) — 3 blocked injection attempts in one run

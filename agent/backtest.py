@@ -48,7 +48,10 @@ def run_backtest(config: Config, total_bars: int = 200) -> BacktestResult:
     """Run the strategy over a fresh seeded feed and report metrics.
 
     The run is split into a warm-up segment (indicator lookback +
-    embargo) and a test segment; only test-segment trades count.
+    embargo) and a test segment; only test-segment trades count. It
+    covers the primary symbol (``config.symbol``) — the live run
+    trades the whole portfolio, but the strategy rules are identical
+    per symbol, so one symbol validates them.
     """
     feed = SeededFeed(symbol=config.symbol, seed=config.seed)
     broker = PaperBroker(
@@ -75,6 +78,13 @@ def run_backtest(config: Config, total_bars: int = 200) -> BacktestResult:
             continue
         price = tick_data.price
         broker.check_exits(tick_data.bar.high, tick_data.bar.low, tick)
+        # U44: the same max-hold rule as a live run — a position that
+        # outlives max_hold_bars closes at the current price, thesis
+        # expired, instead of drifting indefinitely.
+        for pos in list(broker.positions):
+            bars_held = len(feed.bars) - pos.opened_tick // 10
+            if bars_held > config.max_hold_bars:
+                broker.close_position(pos, price, tick, "hold-limit")
         equity = broker.equity(price)
         peak = max(peak, equity)
         drawdown = (peak - equity) / peak * 100.0 if peak > 0 else 0.0

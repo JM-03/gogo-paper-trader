@@ -8,7 +8,9 @@ journaled so the trace and the score module can resolve past calls.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 
 @dataclass
@@ -72,23 +74,93 @@ class PaperBroker:
     fills: list[Fill] = field(default_factory=list)
     closed: list[ClosedTrade] = field(default_factory=list)
     fills_by_key: dict[str, Fill] = field(default_factory=dict)
+    # U42: when set, the broker persists its whole state (cash, fills,
+    # positions, closed trades, last tick) to this JSON file on every
+    # fill, and restores it on construction — so a stop attached to a
+    # position survives a dead process.
+    state_path: str | Path | None = None
+    restored_tick: int | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
         self.cash = self.starting_equity
+        if self.state_path is not None and Path(self.state_path).exists():
+            self._restore_state()
 
-    def equity(self, price: float) -> float:
-        """Mark-to-market equity at ``price``."""
+    def _price_for(self, symbol: str, price: float | dict[str, float]) -> float:
+        """Price of ``symbol`` from a single price or a price map.
+
+        A missing symbol in a map marks at entry (zero unrealised
+        P&L) instead of guessing a price.
+        """
+        if isinstance(price, dict):
+            return float(price.get(symbol, 0.0) or 0.0)
+        return float(price)
+
+    def save_state(self, tick: int) -> None:
+        """Persist the whole broker state to ``state_path`` (U42)."""
+        if self.state_path is None:
+            return
+        payload = {
+            "cash": self.cash,
+            "last_tick": tick,
+            "positions": [asdict(p) for p in self.positions],
+            "fills": [asdict(f) for f in self.fills],
+            "closed": [asdict(t) for t in self.closed],
+        }
+        Path(self.state_path).write_text(
+            json.dumps(payload, indent=2), encoding="utf-8"
+        )
+
+    def _restore_state(self) -> None:
+        """Restore a state file written by :meth:`save_state`.
+
+        Raises ValueError on a corrupt file: a broker that cannot
+        prove its own ledger must not trade.
+        """
+        assert self.state_path is not None
+        try:
+            payload = json.loads(Path(self.state_path).read_text(encoding="utf-8"))
+            positions = [Position(**p) for p in payload["positions"]]
+            fills = [Fill(**f) for f in payload["fills"]]
+            closed = [ClosedTrade(**t) for t in payload["closed"]]
+            cash = float(payload["cash"])
+            last_tick = int(payload["last_tick"])
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise ValueError(
+                f"broker state {self.state_path} is corrupt, refusing to trade"
+            ) from exc
+        self.cash = cash
+        self.positions = positions
+        self.fills = fills
+        self.closed = closed
+        self.fills_by_key = {
+            f.idempotency_key: f for f in fills if f.idempotency_key
+        }
+        self.restored_tick = last_tick
+
+    def equity(self, price: float | dict[str, float]) -> float:
+        """Mark-to-market equity at ``price`` (one price, or a map
+        symbol -> price for a multi-symbol portfolio)."""
         total = self.cash
         for pos in self.positions:
+            p = self._price_for(pos.symbol, price)
+            if isinstance(price, dict) and pos.symbol not in price:
+                p = pos.entry  # unknown symbol: mark at cost, never guess
             if pos.side == "long":
-                total += pos.size * (price - pos.entry)
+                total += pos.size * (p - pos.entry)
             else:
-                total += pos.size * (pos.entry - price)
+                total += pos.size * (pos.entry - p)
         return total
 
-    def deployed(self, price: float) -> float:
+    def deployed(self, price: float | dict[str, float]) -> float:
         """Total notional value currently deployed, in dollars."""
-        return sum(pos.size * price for pos in self.positions)
+        total = 0.0
+        for pos in self.positions:
+            p = self._price_for(pos.symbol, price)
+            if isinstance(price, dict) and pos.symbol not in price:
+                p = pos.entry
+            total += pos.size * p
+        return total
 
     def portfolio_risk(self) -> float:
         """Sum of dollars at risk across open positions (entry-to-stop)."""
@@ -156,6 +228,7 @@ class PaperBroker:
         )
         self.fills.append(fill)
         self.fills_by_key[key] = fill
+        self.save_state(tick)  # U42: the open position is on disk now
         return fill
 
     def close_position(
@@ -202,23 +275,41 @@ class PaperBroker:
                 kind=reason,
             )
         )
+        self.save_state(tick)  # U42: the close is on disk now
         return trade
 
-    def close_all(self, price: float, tick: int, reason: str) -> list[ClosedTrade]:
-        """Close every open position (kill switch / circuit breaker)."""
+    def close_all(
+        self,
+        price: float | dict[str, float],
+        tick: int,
+        reason: str,
+    ) -> list[ClosedTrade]:
+        """Close every open position (kill switch / circuit breaker).
+
+        ``price`` may be a single price or a symbol -> price map.
+        """
         trades = []
         for pos in list(self.positions):
-            trades.append(self.close_position(pos, price, tick, reason))
+            p = self._price_for(pos.symbol, price)
+            if isinstance(price, dict) and pos.symbol not in price:
+                p = pos.entry
+            trades.append(self.close_position(pos, p, tick, reason))
         return trades
 
-    def check_exits(self, high: float, low: float, tick: int) -> list[ClosedTrade]:
+    def check_exits(
+        self, high: float, low: float, tick: int, symbol: str | None = None
+    ) -> list[ClosedTrade]:
         """Close positions whose stop or target was touched by the bar.
 
+        With ``symbol`` set, only that symbol's positions are
+        checked (multi-symbol runs check each feed's bar separately).
         A bar that touches both stop and target in one move counts as a
         loss (stop first): the journal scores it that way too.
         """
         trades = []
         for pos in list(self.positions):
+            if symbol is not None and pos.symbol != symbol:
+                continue
             if pos.side == "long":
                 if low <= pos.stop:
                     trades.append(self.close_position(pos, pos.stop, tick, "stop"))

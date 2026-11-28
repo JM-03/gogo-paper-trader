@@ -1,0 +1,273 @@
+{
+  "cash": 9997.641834104872,
+  "last_tick": 309,
+  "positions": [],
+  "fills": [
+    {
+      "tick": 150,
+      "symbol": "BTC/USD",
+      "side": "short",
+      "size": 0.004402567340932639,
+      "price": 45334.72787577415,
+      "fee": 0.19958919235595182,
+      "kind": "open",
+      "idempotency_key": "BTC/USD:short:0.004402567340932639:45428.03880374764:150",
+      "replay": false
+    },
+    {
+      "tick": 150,
+      "symbol": "ETH/USD",
+      "side": "long",
+      "size": 0.06926993378015806,
+      "price": 2892.7741348011436,
+      "fee": 0.20038227275862924,
+      "kind": "open",
+      "idempotency_key": "ETH/USD:long:0.06926993378015806:2887.255539102143:150",
+      "replay": false
+    },
+    {
+      "tick": 168,
+      "symbol": "ETH/USD",
+      "side": "long",
+      "size": 0.06926993378015806,
+      "price": 2832.0695821121353,
+      "fee": 0.1961772724137075,
+      "kind": "stop",
+      "idempotency_key": "",
+      "replay": false
+    },
+    {
+      "tick": 170,
+      "symbol": "ETH/USD",
+      "side": "short",
+      "size": 0.07079505605472583,
+      "price": 2819.5185962473415,
+      "fee": 0.19960797706867242,
+      "kind": "open",
+      "idempotency_key": "ETH/USD:short:0.07079505605472583:2824.8232664356656:170",
+      "replay": false
+    },
+    {
+      "tick": 189,
+      "symbol": "ETH/USD",
+      "side": "short",
+      "size": 0.07079505605472583,
+      "price": 2745.253213610808,
+      "fee": 0.19435035514199336,
+      "kind": "target",
+      "idempotency_key": "",
+      "replay": false
+    },
+    {
+      "tick": 190,
+      "symbol": "ETH/USD",
+      "side": "short",
+      "size": 0.0730973980209724,
+      "price": 2732.0860803697005,
+      "fee": 0.19970838364434237,
+      "kind": "open",
+      "idempotency_key": "ETH/USD:short:0.0730973980209724:2737.3772118313373:190",
+      "replay": false
+    },
+    {
+      "tick": 195,
+      "symbol": "BTC/USD",
+      "side": "short",
+      "size": 0.004402567340932639,
+      "price": 44028.374884145334,
+      "fee": 0.19383788533927715,
+      "kind": "target",
+      "idempotency_key": "",
+      "replay": false
+    },
+    {
+      "tick": 200,
+      "symbol": "BTC/USD",
+      "side": "short",
+      "size": 0.004565697010699784,
+      "price": 43745.36521223442,
+      "fee": 0.19972808318146898,
+      "kind": "open",
+      "idempotency_key": "BTC/USD:short:0.004565697010699784:43833.18394123734:200",
+      "replay": false
+    },
+    {
+      "tick": 234,
+      "symbol": "ETH/USD",
+      "side": "short",
+      "size": 0.0730973980209724,
+      "price": 2658.0102399067887,
+      "fee": 0.19429363245028689,
+      "kind": "target",
+      "idempotency_key": "",
+      "replay": false
+    },
+    {
+      "tick": 240,
+      "symbol": "ETH/USD",
+      "side": "short",
+      "size": 0.07530626731498924,
+      "price": 2653.5016452517643,
+      "fee": 0.19982530421809314,
+      "kind": "open",
+      "idempotency_key": "ETH/USD:short:0.07530626731498924:2658.696293591732:240",
+      "replay": false
+    },
+    {
+      "tick": 282,
+      "symbol": "BTC/USD",
+      "side": "short",
+      "size": 0.004565697010699784,
+      "price": 44711.3712312665,
+      "fee": 0.20413857397488178,
+      "kind": "stop",
+      "idempotency_key": "",
+      "replay": false
+    },
+    {
+      "tick": 290,
+      "symbol": "BTC/USD",
+      "side": "short",
+      "size": 0.004418766280076437,
+      "price": 45240.279456634424,
+      "fee": 0.19990622136421096,
+      "kind": "open",
+      "idempotency_key": "BTC/USD:short:0.004418766280076437:45279.706557640166:290",
+      "replay": false
+    },
+    {
+      "tick": 299,
+      "symbol": "BTC/USD",
+      "side": "short",
+      "size": 0.004418766280076437,
+      "price": 45673.977567697584,
+      "fee": 0.2018226319531097,
+      "kind": "stop",
+      "idempotency_key": "",
+      "replay": false
+    },
+    {
+      "tick": 300,
+      "symbol": "BTC/USD",
+      "side": "short",
+      "size": 0.002189483572201281,
+      "price": 45636.113090838815,
+      "fee": 0.09991951991151142,
+      "kind": "open",
+      "idempotency_key": "BTC/USD:short:0.002189483572201281:45675.913475964786:300",
+      "replay": false
+    },
+    {
+      "tick": 308,
+      "symbol": "BTC/USD",
+      "side": "short",
+      "size": 0.002189483572201281,
+      "price": 46073.917327224495,
+      "fee": 0.100878085094918,
+      "kind": "stop",
+      "idempotency_key": "",
+      "replay": false
+    },
+    {
+      "tick": 309,
+      "symbol": "ETH/USD",
+      "side": "short",
+      "size": 0.07530626731498924,
+      "price": 2710.6427769914076,
+      "fee": 0.20412838955955973,
+      "kind": "stop",
+      "idempotency_key": "",
+      "replay": false
+    }
+  ],
+  "closed": [
+    {
+      "symbol": "ETH/USD",
+      "side": "long",
+      "size": 0.06926993378015806,
+      "entry": 2892.7741348011436,
+      "exit": 2832.0695821121353,
+      "pnl": -4.40117761733543,
+      "reason": "stop",
+      "opened_tick": 150,
+      "closed_tick": 168
+    },
+    {
+      "symbol": "ETH/USD",
+      "side": "short",
+      "size": 0.07079505605472583,
+      "entry": 2819.5185962473415,
+      "exit": 2745.253213610808,
+      "pnl": 5.063271571537062,
+      "reason": "target",
+      "opened_tick": 170,
+      "closed_tick": 189
+    },
+    {
+      "symbol": "BTC/USD",
+      "side": "short",
+      "size": 0.004402567340932639,
+      "entry": 45334.72787577415,
+      "exit": 44028.374884145334,
+      "pnl": 5.557469131335403,
+      "reason": "target",
+      "opened_tick": 150,
+      "closed_tick": 195
+    },
+    {
+      "symbol": "ETH/USD",
+      "side": "short",
+      "size": 0.0730973980209724,
+      "entry": 2732.0860803697005,
+      "exit": 2658.0102399067887,
+      "pnl": 5.220457561605233,
+      "reason": "target",
+      "opened_tick": 190,
+      "closed_tick": 234
+    },
+    {
+      "symbol": "BTC/USD",
+      "side": "short",
+      "size": 0.004565697010699784,
+      "entry": 43745.36521223442,
+      "exit": 44711.3712312665,
+      "pnl": -4.614629367387648,
+      "reason": "stop",
+      "opened_tick": 200,
+      "closed_tick": 282
+    },
+    {
+      "symbol": "BTC/USD",
+      "side": "short",
+      "size": 0.004418766280076437,
+      "entry": 45240.279456634424,
+      "exit": 45673.977567697584,
+      "pnl": -2.118233220851849,
+      "reason": "stop",
+      "opened_tick": 290,
+      "closed_tick": 299
+    },
+    {
+      "symbol": "BTC/USD",
+      "side": "short",
+      "size": 0.002189483572201281,
+      "entry": 45636.113090838815,
+      "exit": 46073.917327224495,
+      "pnl": -1.0594432685014912,
+      "reason": "stop",
+      "opened_tick": 300,
+      "closed_tick": 308
+    },
+    {
+      "symbol": "ETH/USD",
+      "side": "short",
+      "size": 0.07530626731498924,
+      "entry": 2653.5016452517643,
+      "exit": 2710.6427769914076,
+      "pnl": -4.50721373102615,
+      "reason": "stop",
+      "opened_tick": 240,
+      "closed_tick": 309
+    }
+  ]
+}

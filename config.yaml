@@ -2,8 +2,10 @@
 # Every risk limit lives here. The agent cannot change these at runtime;
 # overrides are only possible via GOGO_* environment variables at startup.
 symbol: BTC/USD
+symbols: BTC/USD,ETH/USD
 starting_equity: 10000
 seed: 7
+max_hold_bars: 60
 risk_per_trade_pct: 0.5
 max_position_pct: 2
 max_deployed_pct: 30

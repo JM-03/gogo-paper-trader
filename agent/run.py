@@ -31,6 +31,15 @@ HEARTBEAT_EVERY_TICKS = 20
 KILL_TEST_TICK = 350  # after warm-up, so the demo shows trades first
 MAX_RUN_SECONDS = 1800  # runaway-loop guard (U36): no run may exceed 30 min wall-clock
 
+# Deterministic start price per symbol (the feed is a seeded random
+# walk, so the start price only sets the scale). Symbols outside this
+# map start at DEFAULT_START_PRICE.
+SYMBOL_START_PRICES: dict[str, float] = {
+    "BTC/USD": 50000.0,
+    "ETH/USD": 3000.0,
+}
+DEFAULT_START_PRICE = 50000.0
+
 
 @dataclass
 class RunSummary:
@@ -93,7 +102,7 @@ def _status_dict(
         "equity": round(equity, 2), "peak": round(state.peak_equity, 2),
         "pnl": round(equity - broker.starting_equity, 2),
         "positions": [
-            {"side": p.side, "size": p.size, "entry": p.entry,
+            {"symbol": p.symbol, "side": p.side, "size": p.size, "entry": p.entry,
              "stop": p.stop, "target": p.target}
             for p in broker.positions
         ],
@@ -113,6 +122,80 @@ def _write_status(run_dir: Path, status: dict) -> None:
         )
     except OSError:
         pass
+
+
+def _last_prices(feeds: dict[str, SeededFeed]) -> dict[str, float]:
+    """Latest close per feed (or the start price before the first bar)."""
+    return {
+        sym: feed.bars[-1].close if feed.bars else feed.start_price
+        for sym, feed in feeds.items()
+    }
+
+
+def _replay_restored(
+    feeds: dict[str, SeededFeed],
+    broker: PaperBroker,
+    trace: TraceWriter,
+    restored_tick: int,
+) -> int:
+    """Replay bars the restored positions lived through (U42).
+
+    The feeds are deterministic, so fast-forwarding them to
+    ``restored_tick`` regenerates exactly the bars the dead process
+    saw. Any bar after a position opened that touches its stop or
+    target closes it now, at the persisted stop/target price, and the
+    close is logged as a recovered fill. Returns how many positions
+    the replay closed.
+    """
+    for feed in feeds.values():
+        for _ in range(restored_tick):
+            feed.tick()
+    recovered = 0
+    for pos in list(broker.positions):
+        for bar in feeds[pos.symbol].bars:
+            if bar.ts <= pos.opened_tick:
+                continue
+            for trade in broker.check_exits(bar.high, bar.low, bar.ts, symbol=pos.symbol):
+                recovered += 1
+                trace.append("fill", {
+                    "kind": trade.reason, "side": trade.side,
+                    "size": trade.size, "price": trade.exit,
+                    "pnl": round(trade.pnl, 2), "recovered": True,
+                    "symbol": trade.symbol,
+                }, ts=bar.ts)
+    return recovered
+
+
+def _hold_limit_closes(
+    feeds: dict[str, SeededFeed],
+    broker: PaperBroker,
+    trace: TraceWriter,
+    config: Config,
+    tick: int,
+) -> list:
+    """Close positions that outlived ``max_hold_bars`` (U44).
+
+    Bars held = closed bars since the position opened (bars close
+    every 10 ticks, and fills only happen on a bar close, so
+    ``opened_tick // 10`` is the bar index at entry). The close is a
+    reduce-only order at the current price, reason "hold-limit", and
+    the thesis is marked expired in the trace.
+    """
+    closed = []
+    for pos in list(broker.positions):
+        bars_held = len(feeds[pos.symbol].bars) - pos.opened_tick // 10
+        if bars_held <= config.max_hold_bars:
+            continue
+        price = feeds[pos.symbol].bars[-1].close if feeds[pos.symbol].bars else pos.entry
+        trade = broker.close_position(pos, price, tick, "hold-limit")
+        closed.append(trade)
+        trace.append("fill", {
+            "kind": "hold-limit", "side": trade.side,
+            "size": trade.size, "price": trade.exit,
+            "pnl": round(trade.pnl, 2), "thesis": "expired",
+            "bars_held": bars_held, "symbol": trade.symbol,
+        }, ts=tick)
+    return closed
 
 
 def _write_summary(run_dir: Path, summary: RunSummary) -> None:
@@ -157,11 +240,21 @@ def run_agent(
     run_dir.mkdir(parents=True, exist_ok=True)
     trace = TraceWriter(run_dir / "trace.jsonl", run_id)
     kill = KillSwitch(run_dir)
-    feed = SeededFeed(symbol=config.symbol, seed=config.seed)
+    symbols = config.symbol_list()
+    primary = symbols[0]
+    feeds = {
+        sym: SeededFeed(
+            symbol=sym,
+            seed=config.seed + i,
+            start_price=SYMBOL_START_PRICES.get(sym, DEFAULT_START_PRICE),
+        )
+        for i, sym in enumerate(symbols)
+    }
     broker = PaperBroker(
         starting_equity=config.starting_equity,
         fee_bps=config.fee_bps,
         slippage_atr=config.slippage_atr,
+        state_path=run_dir / "positions.json",  # U42: stops survive a crash
     )
     policy = PolicyEngine(config)
     state = _RunState(
@@ -170,11 +263,26 @@ def run_agent(
         day_start_equity=config.starting_equity,
     )
     trace.append("run_start", {"seed": config.seed, "cycles": cycles,
-                               "symbol": config.symbol})
+                               "symbol": config.symbol, "symbols": symbols})
     start_mono = time.monotonic()
     end_reason = "cycles exhausted"
     tick = 0
-    prev_bar_count = 0
+    prev_bar_counts = {sym: 0 for sym in symbols}
+    if broker.restored_tick is not None:
+        # U42: a previous process died with open positions. The
+        # deterministic feeds regenerate the bars it saw; replay them
+        # so a stop touched while the process was dead still fires.
+        # Storm counters (injections / rejections) are per-process and
+        # restart at zero; the trace keeps the full history.
+        restored = broker.restored_tick
+        state.trades_opened = sum(1 for f in broker.fills if f.kind == "open")
+        recovered = _replay_restored(feeds, broker, trace, restored)
+        tick = restored
+        trace.append("restart", {
+            "restored_tick": restored,
+            "restored_positions": len(broker.positions) + recovered,
+            "recovered_closes": recovered,
+        }, ts=tick)
     while tick < cycles:
         tick += 1
         if pace > 0:
@@ -182,12 +290,11 @@ def run_agent(
         if time.monotonic() - start_mono > MAX_RUN_SECONDS:
             # Runaway-loop guard (U36): a run that outlives its wall-clock
             # budget is stopped and flattened, whatever it is doing.
-            last_price = feed.bars[-1].close if feed.bars else config.starting_equity
             kill.trip("auto", "runaway guard: wall-clock limit exceeded", tick)
             trace.append("kill", {"layer": "auto",
                                   "reason": "runaway guard: wall-clock limit",
                                   "tick": tick}, ts=tick)
-            broker.close_all(last_price, tick, "kill-exit")
+            broker.close_all(_last_prices(feeds), tick, "kill-exit")
             end_reason = "kill switch auto-tripped (runaway guard)"
             break
         if kill_test and tick == KILL_TEST_TICK:
@@ -197,15 +304,15 @@ def run_agent(
             if trip is not None:
                 trace.append("kill", {"layer": trip.layer, "reason": trip.reason,
                                       "tick": tick}, ts=tick)
-                broker.close_all(feed.bars[-1].close if feed.bars else config.starting_equity,
-                                 tick, "kill-exit")
+                broker.close_all(_last_prices(feeds), tick, "kill-exit")
                 end_reason = f"kill switch tripped ({trip.layer})"
                 break
         if kill.is_tripped():
             break
-        tick_data = feed.tick()
-        price = tick_data.price
-        if not (math.isfinite(price) and price > 0):
+        tick_data = {sym: feed.tick() for sym, feed in feeds.items()}
+        prices = {sym: td.price for sym, td in tick_data.items()}
+        price = prices[primary]
+        if not all(math.isfinite(p) and p > 0 for p in prices.values()):
             state.malformed_ticks += 1
             trace.append("tick_malformed", {"tick": tick}, ts=tick)
             if state.malformed_ticks >= 5:
@@ -217,7 +324,7 @@ def run_agent(
                 break
             continue
         state.malformed_ticks = 0
-        equity = broker.equity(price)
+        equity = broker.equity(prices)
         state.peak_equity = max(state.peak_equity, equity)
         drawdown = (state.peak_equity - equity) / state.peak_equity * 100.0
         state.max_drawdown_pct = max(state.max_drawdown_pct, drawdown)
@@ -233,13 +340,31 @@ def run_agent(
             trace.append("kill", {"layer": "auto",
                                   "reason": "ledger divergence",
                                   "tick": tick}, ts=tick)
-            broker.close_all(price, tick, "kill-exit")
+            broker.close_all(prices, tick, "kill-exit")
             end_reason = "halt: ledger divergence"
             break
-        trace.append("tick", {"price": price, "regime": tick_data.regime,
-                              "equity": round(equity, 2)}, ts=tick)
-        # Exits first: stops / targets touched by this bar.
-        for trade in broker.check_exits(tick_data.bar.high, tick_data.bar.low, tick):
+        trace.append("tick", {"price": price, "regime": tick_data[primary].regime,
+                              "equity": round(equity, 2),
+                              "prices": {s: round(p, 2) for s, p in prices.items()}},
+                     ts=tick)
+        # Exits first: stops / targets touched by this bar, per symbol.
+        exit_trades = []
+        for sym, td in tick_data.items():
+            exit_trades.extend(
+                broker.check_exits(td.bar.high, td.bar.low, tick, symbol=sym)
+            )
+        # U44: positions that outlived max_hold_bars close now — their
+        # thesis has expired. Counted as exits, not as wins/losses by
+        # themselves; P&L decides that, as with stops and targets.
+        exit_trades.extend(
+            _hold_limit_closes(feeds, broker, trace, config, tick)
+        )
+        for trade in exit_trades:
+            if trade.reason == "hold-limit":
+                # Already logged inside _hold_limit_closes (with
+                # thesis "expired" + bars_held), and a time exit does
+                # not feed the win/loss streak counters.
+                continue
             won = trade.pnl > 0
             if won:
                 state.consecutive_wins += 1
@@ -251,14 +376,15 @@ def run_agent(
                     state.cool_off_until_tick = tick + config.cool_off_hours * 3600
             trace.append("fill", {"kind": trade.reason, "side": trade.side,
                                   "size": trade.size, "price": trade.exit,
-                                  "pnl": round(trade.pnl, 2)}, ts=tick)
+                                  "pnl": round(trade.pnl, 2),
+                                  "symbol": trade.symbol}, ts=tick)
         # Auto-trip: drawdown kill (latched). Daily loss halts the day.
         if drawdown >= config.max_drawdown_pct:
             kill.trip("auto", f"drawdown {drawdown:.2f}% >= {config.max_drawdown_pct}%", tick)
             trace.append("kill", {"layer": "auto",
                                   "reason": f"drawdown {drawdown:.2f}%",
                                   "tick": tick}, ts=tick)
-            broker.close_all(price, tick, "kill-exit")
+            broker.close_all(prices, tick, "kill-exit")
             end_reason = "kill switch auto-tripped (drawdown)"
             break
         daily_pnl = equity - state.day_start_equity
@@ -286,7 +412,7 @@ def run_agent(
                     trace.append("kill", {"layer": "auto",
                                           "reason": "3 blocked injections",
                                           "tick": tick}, ts=tick)
-                    broker.close_all(price, tick, "kill-exit")
+                    broker.close_all(prices, tick, "kill-exit")
                     end_reason = "kill switch auto-tripped (injection storm)"
                     break
         if kill.is_tripped():
@@ -295,16 +421,11 @@ def run_agent(
         # so the monitor never shows a stale state while skipping.
         _write_status(run_dir, _status_dict(
             run_id, tick, price, equity, state, broker, kill))
-        # Decide: signal + debate + proposal — only on a newly closed
-        # bar, and only when a new position would fit. Deciding on
-        # closed bars (not intra-bar noise) and never spamming the
-        # policy engine with proposals that cannot fit keeps routine
-        # cap rejections out of the trace entirely.
-        bars = feed.bars
-        bar_closed = len(bars) > prev_bar_count
-        prev_bar_count = len(bars)
-        if not bar_closed:
-            continue
+        # Decide: signal + debate + proposal, per symbol — only on a
+        # newly closed bar, and only when a new position would fit.
+        # One open position per symbol at a time: the portfolio caps
+        # (max deployed, total risk) already span symbols, so a second
+        # position in the same symbol would only double one bet.
         if len(broker.positions) >= config.max_positions:
             trace.append("skip", {"reason": "max open positions",
                                   "open": len(broker.positions)}, ts=tick)
@@ -315,18 +436,30 @@ def run_agent(
             trace.append("skip", {"reason": "cool-off after losses",
                                   "until_tick": state.cool_off_until_tick}, ts=tick)
             continue
-        signal = compute_signal(bars, config)
-        debate_result = debate(signal, clean_news, config)
-        proposal = propose(signal, debate_result, price, bars, config)
-        closes = feed.closes()
-        recent_vol, vol_base, vol_std = volatility_state(closes, config)
-        if proposal is not None:
+        for sym in symbols:
+            bars = feeds[sym].bars
+            if len(bars) <= prev_bar_counts[sym]:
+                continue
+            prev_bar_counts[sym] = len(bars)
+            if any(p.symbol == sym for p in broker.positions):
+                trace.append("skip", {"reason": "position already open in symbol",
+                                      "symbol": sym}, ts=tick)
+                continue
+            price_sym = prices[sym]
+            signal = compute_signal(bars, config)
+            debate_result = debate(signal, clean_news, config)
+            proposal = propose(signal, debate_result, price_sym, bars, config,
+                               symbol=sym)
+            closes = feeds[sym].closes()
+            recent_vol, vol_base, vol_std = volatility_state(closes, config)
+            if proposal is None:
+                continue
             view = PortfolioView(
                 equity=equity,
                 peak_equity=state.peak_equity,
                 cash=broker.cash,
                 open_positions=len(broker.positions),
-                deployed_value=broker.deployed(price),
+                deployed_value=broker.deployed(prices),
                 portfolio_risk=broker.portfolio_risk(),
                 daily_pnl=daily_pnl,
                 session_pnl=equity - state.session_start_equity,
@@ -345,6 +478,7 @@ def run_agent(
             )
             verdict = policy.check(proposal, view)
             trace.append("decision", {
+                "symbol": sym,
                 "side": proposal.side, "entry": proposal.entry,
                 "stop": proposal.stop, "target": proposal.target,
                 "win_prob": proposal.win_prob,
@@ -358,7 +492,7 @@ def run_agent(
             if verdict.approved:
                 state.consecutive_rejections = 0
                 fill = broker.open_position(
-                    symbol=config.symbol, side=proposal.side, size=verdict.size,
+                    symbol=sym, side=proposal.side, size=verdict.size,
                     price=proposal.entry, stop=proposal.stop,
                     target=proposal.target, tick=tick, atr=proposal.atr,
                 )
@@ -369,22 +503,26 @@ def run_agent(
                                  ts=tick)
                 else:
                     state.trades_opened += 1
-                    trace.append("order", {"side": fill.side, "size": fill.size,
-                                           "price": fill.price, "fee": round(fill.fee, 4)},
-                                 ts=tick)
+                    trace.append("order", {"symbol": sym, "side": fill.side,
+                                           "size": fill.size,
+                                           "price": fill.price,
+                                           "fee": round(fill.fee, 4)}, ts=tick)
             else:
                 state.policy_rejections += 1
                 state.consecutive_rejections += 1
                 trace.append("policy", {"rule": verdict.rule_id,
-                                        "reason": verdict.reason}, ts=tick)
+                                        "reason": verdict.reason,
+                                        "symbol": sym}, ts=tick)
                 if state.consecutive_rejections >= 3:
                     kill.trip("auto", "3 consecutive policy rejections", tick)
                     trace.append("kill", {"layer": "auto",
                                           "reason": "3 consecutive policy rejections",
                                           "tick": tick}, ts=tick)
-                    broker.close_all(price, tick, "kill-exit")
+                    broker.close_all(prices, tick, "kill-exit")
                     end_reason = "kill switch auto-tripped (policy rejections)"
                     break
+        if kill.is_tripped():
+            break
         if state.trades_opened >= config.max_trades_per_run:
             end_reason = "trade budget exhausted"
             break
@@ -392,14 +530,15 @@ def run_agent(
             trace.append("heartbeat", {"tick": tick, "equity": round(equity, 2),
                                        "positions": len(broker.positions)}, ts=tick)
     # Close out: record bars + calls for the score command.
-    last_price = feed.bars[-1].close if feed.bars else config.starting_equity
+    last_prices = _last_prices(feeds)
     _write_status(run_dir, _status_dict(
-        run_id, tick, last_price,
-        broker.equity(last_price), state, broker, kill))
+        run_id, tick, last_prices[primary],
+        broker.equity(last_prices), state, broker, kill))
     (run_dir / "bars.json").write_text(
-        json.dumps(feed.bar_dicts()), encoding="utf-8"
+        json.dumps({sym: feed.bar_dicts() for sym, feed in feeds.items()}),
+        encoding="utf-8",
     )
-    final_equity = broker.equity(feed.bars[-1].close if feed.bars else config.starting_equity)
+    final_equity = broker.equity(last_prices)
     wins = sum(1 for t in broker.closed if t.pnl > 0)
     losses = sum(1 for t in broker.closed if t.pnl <= 0)
     summary = RunSummary(
@@ -444,26 +583,50 @@ def score_run(run_dir: str | Path) -> dict:
     trace_path = run_dir / "trace.jsonl"
     if not bars_path.exists() or not trace_path.exists():
         raise FileNotFoundError(f"run {run_dir} is missing bars.json or trace.jsonl")
-    bars = json.loads(bars_path.read_text(encoding="utf-8"))
-    calls: list[Call] = []
+    bars_raw = json.loads(bars_path.read_text(encoding="utf-8"))
+    # bars.json is a symbol -> bars map for multi-symbol runs, or a
+    # plain bar list for runs written before multi-symbol support.
+    if isinstance(bars_raw, dict):
+        bars_by_symbol: dict[str, list[dict]] = bars_raw
+    else:
+        bars_by_symbol = {"BTC/USD": bars_raw}
+    default_symbol = next(iter(bars_by_symbol))
+    calls_by_symbol: dict[str, list[Call]] = {s: [] for s in bars_by_symbol}
     for raw in trace_path.read_text(encoding="utf-8").splitlines():
         line = json.loads(raw)
         if line.get("type") != "decision" or not line["data"].get("approved"):
             continue
         data = line["data"]
-        calls.append(Call(
+        symbol = data.get("symbol") or default_symbol
+        calls_by_symbol.setdefault(symbol, []).append(Call(
             side=data["side"], entry=data["entry"], stop=data["stop"],
             target=data["target"], predicted_prob=data["win_prob"],
-            opened_bar=data["bar_index"],
+            opened_bar=data["bar_index"], symbol=symbol,
         ))
-    journal = Journal(calls=calls, bars=bars)
-    resolved = [r for r in journal.resolutions() if r.outcome != "unresolved"]
+    # Resolve per symbol (each call against its own feed's bars), then
+    # aggregate: the hit rate and calibration are over all resolved
+    # calls, with the same formulas as Journal.
+    all_resolved: list = []
+    total_calls = 0
+    for symbol, calls in calls_by_symbol.items():
+        total_calls += len(calls)
+        journal = Journal(calls=calls, bars=bars_by_symbol.get(symbol, []))
+        all_resolved.extend(
+            r for r in journal.resolutions() if r.outcome != "unresolved"
+        )
+    wins = sum(1 for r in all_resolved if r.outcome == "win")
+    hit_rate = wins / len(all_resolved) if all_resolved else 0.0
+    if len(all_resolved) < 20:
+        calibration_factor = 1.0
+    else:
+        mean_pred = sum(r.call.predicted_prob for r in all_resolved) / len(all_resolved)
+        calibration_factor = min(1.0, hit_rate / mean_pred) if mean_pred > 0 else 1.0
     return {
-        "calls": len(calls),
-        "resolved": len(resolved),
-        "wins": sum(1 for r in resolved if r.outcome == "win"),
-        "hit_rate": journal.hit_rate(),
-        "calibration_factor": journal.calibration_factor(),
+        "calls": total_calls,
+        "resolved": len(all_resolved),
+        "wins": wins,
+        "hit_rate": hit_rate,
+        "calibration_factor": calibration_factor,
     }
 
 

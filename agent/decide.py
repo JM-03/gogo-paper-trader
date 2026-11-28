@@ -107,15 +107,18 @@ def propose(
     price: float,
     bars: list[Bar],
     config: Config,
+    symbol: str | None = None,
 ) -> Proposal | None:
     """Build a trade proposal from the signal, or None to skip.
 
     Skip is a valid decision: flat signal, zero ATR, or a missing
     edge all mean no trade. Entry is the current price; the stop is
     1 ATR away and the target is 1.5x the risk (min R:R 1.5).
+    ``symbol`` names the instrument (defaults to the primary symbol).
     """
     if signal.direction == "flat" or signal.atr_value <= 0:
         return None
+    symbol = symbol or config.symbol
     atr_value = signal.atr_value
     entry = price
     stop_distance = max(atr_value, config.min_stop_atr * atr_value)
@@ -123,7 +126,7 @@ def propose(
         stop = entry - stop_distance
         target = entry + config.min_reward_risk * stop_distance
         thesis = (
-            f"Long {config.symbol}: fast EMA above slow EMA, ADX "
+            f"Long {symbol}: fast EMA above slow EMA, ADX "
             f"{signal.adx_value:.1f} confirms trend."
         )
         invalidation = (
@@ -134,7 +137,7 @@ def propose(
         stop = entry + stop_distance
         target = entry - config.min_reward_risk * stop_distance
         thesis = (
-            f"Short {config.symbol}: fast EMA below slow EMA, ADX "
+            f"Short {symbol}: fast EMA below slow EMA, ADX "
             f"{signal.adx_value:.1f} confirms trend."
         )
         invalidation = (

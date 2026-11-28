@@ -27,6 +27,7 @@ class Call:
     target: float
     predicted_prob: float
     opened_bar: int
+    symbol: str = "BTC/USD"  # which feed's bars resolve this call
 
 
 @dataclass(frozen=True)

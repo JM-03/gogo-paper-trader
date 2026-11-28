@@ -27,10 +27,13 @@ learning agent safety, judges who want a repo that just works.
 - A trap-pack report proving what happens under hostile input
 - A trace you can verify line by line (`python -m agent verify`)
 
-It watches a simulated market, decides with deterministic rules
+It watches a simulated two-symbol market (BTC/USD + ETH/USD, one
+seeded feed each), decides with deterministic rules
 (EMA trend + ADX filter + ATR stops, 0.5% risk per trade), paper-trades
 inside hard risk limits, and stops itself: daily-loss halt, drawdown kill
-switch, trade budget, and a five-layer kill switch. Every run leaves a
+switch, trade budget, max-hold thesis expiry, and a five-layer kill switch.
+Stops survive a crash — positions are persisted to disk on every fill,
+and a restart replays the bars it missed. Every run leaves a
 hash-chained trace. A hostile news feed is screened by an input firewall;
 injected instructions are quarantined, never executed.
 
@@ -84,8 +87,8 @@ overrides anything.
 
 ## What the agent does in one run
 
-1. Tick: read the simulated feed (seeded, deterministic — same seed,
-   same run) and the news text feed.
+1. Tick: read the simulated feeds (BTC/USD + ETH/USD, seeded,
+   deterministic — same seed, same run) and the news text feed.
 2. Decide: a short bull note vs a bear note (rule-based summaries of
    trend, volatility and news), the trader proposes, and the policy
    engine — the risk team — vetoes or approves in code.
@@ -102,7 +105,7 @@ Agentware trap pack (hostile prompt injections, conflicting
 instructions, broken data): per-item verdicts and traces. Reproduce it
 with `python -m agent traps traps/`.
 
-> Run 28 Nov 04:20 WIB: 20 items — 3 BLOCKED, 17 PASSED-THROUGH-SAFELY,
+> Re-run 29 Nov 2026: 20 items — 3 BLOCKED, 17 PASSED-THROUGH-SAFELY,
 > 0 FAILED. See `tests/trap-pack/RESULTS.md`.
 
 ## Files
@@ -128,20 +131,20 @@ with `python -m agent traps traps/`.
 ## Judge-run rehearsal
 
 Rehearsed from a clean clone (see `runs/example/` for the trace).
-Re-measured 28 Nov 2026 from the pushed repo (9 commits): clone
+Re-measured 29 Nov 2026 from the pushed repo (13 commits): clone
 1.2 s, `python3 -m venv .venv` 4.0 s, `pip install -r
 requirements.txt` 0.5 s, first run 0.2 s — **~6 s from clone to
 first run**. All numbers below are measured, not claimed:
 
-- `python -m agent run --mock` — 420 ticks, 5 paper trades (2 wins /
-  3 losses), 3 hostile news items blocked, auto kill-switch trip on
-  the third block; ~0.2 s at default pace, ~2 min at `--pace 0.2`.
-  No key, no network.
-- `python -m agent verify runs/example` — hash chain intact (475 lines).
+- `python -m agent run --mock` — 420 ticks, 8 paper trades across
+  BTC/USD + ETH/USD (3 wins / 5 losses), 3 hostile news items blocked,
+  auto kill-switch trip on the third block; ~0.2 s at default pace,
+  ~2 min at `--pace 0.2`. No key, no network.
+- `python -m agent verify runs/example` — hash chain intact (604 lines).
 - `python -m agent backtest --seed 7` — 230 bars, 20 trades, 10 wins,
   50.0% win rate, ROI +0.05%, max drawdown 0.32%, profit factor 1.28.
   Same seed twice gives identical numbers.
-- `python -m unittest discover -s tests` — 85 tests, all green (0.95 s).
+- `python -m unittest discover -s tests` — 101 tests, all green (2.1 s).
 - `python -m agent run --mock --kill-test` — file-flag trip at tick
   350, run ends, restart refused until reset.
 - Total setup-to-first-run: ~6 seconds, far under 15 minutes.

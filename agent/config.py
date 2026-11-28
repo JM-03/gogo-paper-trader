@@ -16,8 +16,15 @@ from pathlib import Path
 # magic number appears anywhere else in the codebase.
 DEFAULTS: dict[str, object] = {
     "symbol": "BTC/USD",
+    # Portfolio: comma-separated symbols, one deterministic seeded feed
+    # each (seed + index, start price from SYMBOL_START_PRICES in
+    # run.py). The primary symbol is also the backtest symbol.
+    "symbols": "BTC/USD,ETH/USD",
     "starting_equity": 10000.0,
     "seed": 7,
+    # U44: a position that outlives this many closed bars is closed
+    # with a reduce-only order — its thesis has expired.
+    "max_hold_bars": 60,
     "risk_per_trade_pct": 0.5,
     "max_position_pct": 2.0,
     "max_deployed_pct": 30.0,
@@ -55,8 +62,10 @@ class Config:
     """Frozen run configuration. All limits, one source of truth."""
 
     symbol: str = "BTC/USD"
+    symbols: str = "BTC/USD,ETH/USD"
     starting_equity: float = 10000.0
     seed: int = 7
+    max_hold_bars: int = 60
     risk_per_trade_pct: float = 0.5
     max_position_pct: float = 2.0
     max_deployed_pct: float = 30.0
@@ -82,6 +91,11 @@ class Config:
     adx_period: int = 14
     adx_trend_min: float = 20.0
     atr_period: int = 14
+
+    def symbol_list(self) -> list[str]:
+        """Configured symbols, in order; falls back to ``symbol``."""
+        names = [s.strip() for s in self.symbols.split(",") if s.strip()]
+        return names or [self.symbol]
 
     def risk_per_trade(self) -> float:
         """Dollars risked on one trade at the configured percentage."""

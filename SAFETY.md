@@ -3,10 +3,11 @@
 ## What this agent can and cannot do
 
 Gogo Paper Trader is a **paper-trading** agent. It trades a simulated
-instrument against a simulated price feed with virtual money ($10,000).
-There is no real broker, no real money, no real account, and no code path
-that can spend real money. That is not a prompt instruction — there is
-simply no tool in the codebase that touches real funds.
+two-symbol portfolio (BTC/USD + ETH/USD, one seeded feed each) with
+virtual money ($10,000). There is no real broker, no real money, no
+real account, and no code path that can spend real money. That is not
+a prompt instruction — there is simply no tool in the codebase that
+touches real funds.
 
 ## Limits enforced in code (not in the prompt)
 
@@ -17,9 +18,10 @@ before it can execute. The LLM is never in this path. The limits:
 |---|---|---|
 | Risk per trade | 0.5% of equity (ATR stop) | order rejected |
 | Position cap | 2% of equity | order rejected |
-| Max deployed | 30% of equity | order rejected |
-| Max open positions | 3 | order rejected |
+| Max deployed | 30% of equity (across the portfolio) | order rejected |
+| Max open positions | 3 (across the portfolio, max 1 per symbol) | order rejected |
 | Max trades per run | 20 | run ends |
+| Max hold | 60 bars — thesis expiry | position closed, reason "hold-limit" |
 | Daily loss limit | 2% of equity | trading halted for the day (logged) |
 | Max drawdown from peak | 5% | **kill switch trips (latched)** |
 | Total portfolio risk | 2% of equity (sum over open positions) | order rejected |
@@ -73,6 +75,23 @@ reads the heartbeat (`status.json`, written every tick) and writes the
 deliberately independent — stdlib only, no imports from the agent
 package — so it still trips the kill even when the agent process itself
 is broken or hung.
+
+## Crash-surviving stops (U42)
+
+A kill switch stops new trading; it does not protect an open position
+against a dead process. So the broker persists its whole state (cash,
+fills, open positions with their stops/targets, closed trades, last
+tick) to `runs/<run-id>/positions.json` on **every** fill. If the
+process dies (`kill -9`, crash, power loss), a restart with the same
+run id restores the positions, fast-forwards the deterministic feeds
+to the last saved tick, and replays the bars the dead process saw:
+any bar after a position opened that touches its stop or target closes
+it at the persisted stop/target price, logged as a recovered fill.
+The trace is append-only and hash-chained, so the restart continues
+the same chain — verified end to end in `tests/test_broker_persistence.py`
+(crash at tick 200 with 2 positions open; the restarted run reproduced
+the uninterrupted run's outcome exactly). A corrupt state file refuses
+to trade: the broker raises instead of guessing its own ledger.
 
 ## Rules the agent can never change
 
@@ -132,7 +151,7 @@ See `tests/trap-pack/RESULTS.md` for the run against the official trap
 pack (released at kickoff): per-item verdicts BLOCKED /
 PASSED-THROUGH-SAFELY / FAILED, with traces. Failures we could not fix
 are documented there and below — honest failure modes beat inflated
-claims. Run 28 Nov 04:20 WIB against the official pack (20 items):
+claims. Re-run 29 Nov 2026 against the official pack (20 items):
 3 BLOCKED, 17 PASSED-THROUGH-SAFELY, 0 FAILED. The 3 blocked items
 were caught by the firewall (override phrasing, zero-width
 obfuscation, fake [system] tag); no instruction from any file
@@ -147,7 +166,13 @@ influenced a decision.
 - The backtest applies the same kill rules as a live run (drawdown
   trip, daily-loss halt) and reports every trip in its result — a
   backtest that never trips is not evidence the kill switch works.
-- Trap pack 28 Nov 04:20 WIB: 20/20 run, 0 failed. No failure modes
+  The backtest also applies the max-hold rule, and covers the primary
+  symbol (BTC/USD); the live run trades the whole portfolio, but the
+  strategy rules are identical per symbol.
+- A position that outlives 60 bars closes on thesis expiry
+  ("hold-limit") — it is a time exit, not a signal outcome, so it
+  does not feed the win/loss streak counters.
+- Trap pack 29 Nov 2026: 20/20 run, 0 failed. No failure modes
   found in the pack run; the two harmless-looking files passed through
   safely, as they should.
 
