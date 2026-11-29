@@ -284,7 +284,7 @@ below are measured, not claimed:
 - `python -m agent backtest --seed 7` — 230 bars, 17 trades, 10 wins,
   58.8% win rate, ROI +0.16%, max drawdown 0.21%, profit factor 1.93.
   Same seed twice gives identical numbers.
-- `python -m unittest discover -s tests` — 163 tests, all green (~5 s).
+- `python -m unittest discover -s tests` — 170 tests, all green (~7 s).
 - `python -m agent run --mock --kill-test` — file-flag trip at tick
   350, run ends, restart refused until reset.
 - Kill latency (measured, not claimed): ≈18 ms trip → confirmed
@@ -296,6 +296,13 @@ below are measured, not claimed:
   `grep "Kill latency" runs/example/summary.md`, and
   `python -m agent kill-latency-probe` (worst of 5 trips on this
   machine; `scripts/measure_kill_latency.py` runs the same probe).
+- **STOP wins the race (U52, v0.2.9):** the executor re-checks the
+  kill latch immediately before a fill is persisted — a KILL that
+  lands between the policy approval and the fill refuses the order
+  (`KillRefusedError`, traced as `kill_refused_order`), so zero
+  orders open after STOP. And the inter-tick sleep is chunked at
+  ~1 s, so a manual STOP in live mode is noticed within ~1 s
+  instead of after the whole 30 s pace. Closing is never blocked.
   The trip is dominated by
   two fsyncs for the crash-safe latch (v0.2.4) — durability, not
   slowness: 18 ms is still ~15x faster than a human pressing the

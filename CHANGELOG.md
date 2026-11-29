@@ -2,6 +2,37 @@
 
 All notable changes to Gogo Paper Trader, newest first.
 
+## v0.2.9 — 29 Nov 2026 (U52: STOP wins the race)
+
+- The sweep-11 rival watch found two real gaps in the kill switch,
+  both verified in code: (a) `broker.open_position` never re-checked
+  the kill latch, so a KILL landing between the policy approval and
+  the fill still opened the order (flattened next tick, but opened
+  after STOP); (b) the run loop slept one blocking `time.sleep(30)`
+  between ticks in live mode, so a manual STOP waited up to 30 s
+  for detection.
+- **Executor-level kill re-check** (new `KillRefusedError` in
+  `agent/broker.py`): `open_position` re-checks the latch
+  immediately before the fill is persisted and refuses loudly when
+  tripped — no position, no fee, no state write, traced as
+  `kill_refused_order` by the run loop. A replayed idempotency key
+  still returns its original fill (no new state). Closing is never
+  blocked (U29): a kill must always be able to flatten.
+- **Interruptible sleep** (`_interruptible_sleep` in `agent/run.py`):
+  the inter-tick pace sleeps in ~1 s chunks that check the kill
+  switch between chunks — STOP is now noticed within ~1 s in live
+  mode. Healthy-run timing is unchanged (the full pace is still
+  slept when the switch is clear).
+- 7 new tests in `tests/test_u52_kill_recheck.py` (suite 163 → 170,
+  all green): refusal leaves positions.json byte-identical, replay
+  and close still work under a trip, sleep returns early on STOP
+  and full when clear, and a run with STOP mid-sleep ends tripped
+  in ~1 s instead of the full 3 s pace. All verified numbers are
+  unchanged: example $9,997.64 / 604 lines, backtest 17 / 58.8% /
+  PF 1.93, CSV replay +$17.52 / 442 lines, trap pack 20/0, gate
+  approve / shrink / veto, probe worst 157.449 ms (inside the
+  documented 17–162 ms range).
+
 ## v0.2.8 — 29 Nov 2026 (the Usefulness round: live paper + risk gate + evidence)
 
 - The honest gap from the external re-verdict (4.55/5, SUBMIT AS-IS)

@@ -6,3 +6,6 @@ runs/*
 !runs/example/
 KILL
 .DS_Store
+*.log
+*.pid
+runs-video/

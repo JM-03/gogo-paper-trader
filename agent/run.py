@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .backtest import run_backtest
-from .broker import PaperBroker
+from .broker import KillRefusedError, PaperBroker
 from .config import Config, load_config
 from .decide import compute_signal, debate, propose, volatility_state
 from .feed import CsvFeed, FeedError, FeedExhausted, LiveFeed, SeededFeed
@@ -321,6 +321,25 @@ def _count_trace_events(trace_path: Path, event_type: str) -> int:
     return len(_trace_events(trace_path, event_type))
 
 
+def _interruptible_sleep(seconds: float, kill: KillSwitch) -> bool:
+    """Sleep ``seconds`` in ~1 s chunks, checking the kill switch
+    between chunks (U52).
+
+    The old code slept one blocking ``time.sleep(pace)`` between
+    ticks, so a manual STOP in live mode (pace 30) waited up to
+    30 s for detection. Now STOP is noticed within ~1 s. Returns
+    True if the kill switch tripped during the sleep.
+    """
+    deadline = time.monotonic() + seconds
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return kill.is_tripped()
+        time.sleep(min(1.0, remaining))
+        if kill.is_tripped():
+            return True
+
+
 def run_agent(
     config: Config,
     cycles: int = 600,
@@ -402,6 +421,7 @@ def run_agent(
         fee_bps=config.fee_bps,
         slippage_atr=config.slippage_atr,
         state_path=run_dir / "positions.json",  # U42: stops survive a crash
+        kill_check=kill.is_tripped,  # U52: STOP wins the race at the executor
     )
     policy = PolicyEngine(config)
     state = _RunState(
@@ -465,7 +485,9 @@ def run_agent(
     while tick < cycles:
         tick += 1
         if pace > 0:
-            time.sleep(pace)
+            # U52: chunked sleep — a STOP landing mid-sleep is
+            # noticed within ~1 s instead of after the whole pace.
+            _interruptible_sleep(pace, kill)
         if time.monotonic() - start_mono > max_run_seconds:
             # Runaway-loop guard (U36): a run that outlives its wall-clock
             # budget is stopped and flattened, whatever it is doing.
@@ -703,11 +725,22 @@ def run_agent(
             }, ts=tick)
             if verdict.approved:
                 state.consecutive_rejections = 0
-                fill = broker.open_position(
-                    symbol=sym, side=proposal.side, size=verdict.size,
-                    price=proposal.entry, stop=proposal.stop,
-                    target=proposal.target, tick=tick, atr=proposal.atr,
-                )
+                try:
+                    fill = broker.open_position(
+                        symbol=sym, side=proposal.side, size=verdict.size,
+                        price=proposal.entry, stop=proposal.stop,
+                        target=proposal.target, tick=tick, atr=proposal.atr,
+                    )
+                except KillRefusedError as exc:
+                    # U52: a KILL landed between the policy approval
+                    # and the fill. No order was opened; record the
+                    # refusal and stop this tick — the loop-end kill
+                    # check below ends the run.
+                    trace.append("kill_refused_order", {
+                        "symbol": sym, "side": proposal.side,
+                        "size": verdict.size, "reason": str(exc),
+                    }, ts=tick)
+                    break
                 if fill.replay:
                     # Idempotent replay: the same decision was already
                     # executed — do not open (or count) it twice.

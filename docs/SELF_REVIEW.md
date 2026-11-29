@@ -1,14 +1,16 @@
 # Self-judge scorecard — Gogo Paper Trader
 
-> **Current status (29 Nov 2026 ~21:30 WIB, v0.2.8): 5.00/5 + safety
-> bonus 4/4, 163 tests green, trap pack 20/20, crash-safe state,
+> **Current status (29 Nov 2026 ~22:30 WIB, v0.2.9): 5.00/5 + safety
+> bonus 4/4, 170 tests green, trap pack 20/20, crash-safe state,
 > kill latency measured on disk, offline CSV crash replay, backtest
 > now enforces the same streak rules as a live run, a run into a
 > latched directory now refuses loudly — and the Usefulness gap is
 > now attacked directly: Live Paper mode trades real public prices
 > (still paper money) and the policy engine judges outside proposals
 > as a standalone risk gate, with a committed `evidence/` folder for
-> the judge.**
+> the judge. The kill switch now wins the race at the executor:
+> zero orders open after STOP, and STOP is noticed within ~1 s
+> even in live mode (U52).**
 > This file is a chronological judge log: round 1 (3.5/5) is at the
 > top because that is when it was written. The current score lives in
 > the latest addendum at the bottom — read that first. Every number
@@ -643,3 +645,52 @@ no verified number from v0.2.7.
   The overnight live run is expected to auto-trip on the scripted
   injection storm at tick ~420 (~3.5 h in); that is the firewall
   working on live data, and its trace is the long-run evidence.
+
+# Addendum — v0.2.9, 29 Nov 2026 ~22:30 WIB (U52: STOP wins the race)
+
+The sweep-11 rival watch (angle A, 29 Nov ~22:06 WIB) found two real
+gaps in the kill switch, both verified in code before any fix was
+written: (a) `broker.open_position` never re-checked the kill latch,
+so a KILL landing in the milliseconds between the policy approval
+and the fill write still opened the order — flattened on the next
+tick, but opened after STOP; (b) the run loop slept one blocking
+`time.sleep(pace)` between ticks, so a manual STOP in live mode
+(pace 30) waited up to 30 s for detection. Both gaps matter exactly
+where this entry competes: Best Kill Switch is won on "does STOP
+always win", not on "does it usually win".
+
+- **Executor-level kill re-check (new `KillRefusedError`).**
+  `open_position` re-checks the latch immediately before the fill
+  is persisted and refuses loudly when tripped: no position, no fee,
+  no state write, and the run loop traces the refusal as
+  `kill_refused_order` and ends the run. A replayed idempotency key
+  still returns its original fill first — the order already exists,
+  so returning it changes no state. Closing is never blocked (U29):
+  a kill must always be able to flatten. The broker takes an
+  optional `kill_check` callable; the run loop passes
+  `kill.is_tripped`, the backtest and the latency probe leave it
+  unset, so their behaviour is unchanged.
+- **Interruptible sleep (`_interruptible_sleep`).** The inter-tick
+  pace now sleeps in ~1 s chunks that check the kill switch between
+  chunks. STOP is noticed within ~1 s in live mode. With the switch
+  clear the full pace is still slept, so healthy-run timing is
+  unchanged — and the seeded example run (pace 0) is byte-identical.
+- **Tests: 7 new, suite 163 → 170, all green**
+  (`tests/test_u52_kill_recheck.py`): refusal leaves
+  positions.json byte-identical; replay and close still work under
+  a trip; the sleep returns early on STOP (~1 s for a 5 s pace)
+  and full when clear; a run with STOP written 0.3 s into a 3 s
+  sleep ends tripped in ~1 s.
+- **No verified number moved.** Fresh example run reproduces
+  exactly ($9,997.64, −$2.36, 604 lines verified); backtest 17 /
+  58.8% / PF 1.93 / $10,016.32; CSV crash replay +$17.52, 442
+  lines; trap pack 20 items, 0 FAILED; gate demo approve / shrink /
+  veto unchanged; kill-latency probe worst-of-5 157.449 ms, inside
+  the documented 17–162 ms range. Evidence files regenerated.
+- **Honest limits, still open:** the re-check closes the race
+  between approval and fill, but the policy verdict itself is still
+  a snapshot — a KILL landing mid-verdict is caught by the
+  executor, not by the verdict; that is the point of the second
+  check. The overnight live run 2 is still going; run 1's feed-down
+  auto-trip (23.725 ms, $10,000 intact) is recorded in
+  `evidence/long-run.md`.

@@ -9,6 +9,7 @@ journaled so the trace and the score module can resolve past calls.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -60,6 +61,17 @@ class ClosedTrade:
     closed_tick: int
 
 
+class KillRefusedError(RuntimeError):
+    """Raised by :meth:`PaperBroker.open_position` when the kill
+    switch is tripped at execution time (U52).
+
+    The policy verdict was made a moment ago; a KILL that landed in
+    between must not open an order. The run loop catches this, traces
+    the refusal (``kill_refused_order``) and trips. Closing is never
+    refused — a kill must always be able to flatten (U29).
+    """
+
+
 @dataclass
 class PaperBroker:
     """Virtual account: cash, positions, fills, closed trades.
@@ -82,6 +94,11 @@ class PaperBroker:
     # position survives a dead process.
     state_path: str | Path | None = None
     restored_tick: int | None = field(default=None, init=False)
+    # U52: executor-level kill re-check. When set, open_position
+    # refuses (KillRefusedError) if the callable reports a trip at
+    # execution time. The run loop passes kill.is_tripped; backtest
+    # and the latency probe leave it None (no kill switch there).
+    kill_check: Callable[[], bool] | None = None
 
     def __post_init__(self) -> None:
         self.cash = self.starting_equity
@@ -196,6 +213,13 @@ class PaperBroker:
         inputs, so executing the same decision twice returns the
         original fill (``replay=True``) instead of opening a second
         position or charging a second fee.
+
+        U52: immediately before the fill is persisted, the kill
+        switch is re-checked (``kill_check``). A KILL that landed
+        between the policy approval and this call refuses the order
+        with KillRefusedError — no position, no fee, no state write.
+        A replayed key still returns the original fill first: the
+        order already exists, so returning it changes no state.
         """
         if side not in ("long", "short"):
             raise ValueError(f"unknown side: {side!r}")
@@ -208,6 +232,11 @@ class PaperBroker:
                 tick=original.tick, symbol=original.symbol, side=original.side,
                 size=original.size, price=original.price, fee=original.fee,
                 kind=original.kind, idempotency_key=key, replay=True,
+            )
+        if self.kill_check is not None and self.kill_check():
+            raise KillRefusedError(
+                f"kill switch tripped before fill: {symbol} {side} "
+                f"{size} @ tick {tick}"
             )
         slip = self.slippage_atr * atr
         fill_price = price + slip if side == "long" else price - slip
