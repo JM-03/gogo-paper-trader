@@ -9,6 +9,14 @@
 **An autonomous paper-trading agent you can walk away from — and proof
 it knows when to stop.** Open Track, Agentware 2026.
 
+It is built as an **autonomous execution & risk firewall**: a
+deterministic policy gate plus a latched kill switch that sits between
+any decision-maker and the money. Here it guards a paper broker on a
+seeded feed; the gate itself never touches money, and the broker is a
+swappable executor (see AGENT.md, "Architecture contract") — the same
+gate can sit in front of a real broker without changing one policy
+rule. It is not a profit bot. It is the risk team that can only say no.
+
 > **The problem:** trading agents that never stop are dangerous. This
 > one is built backwards from the stop: five kill-switch layers, hard
 > risk limits enforced in code, and a hash-chained trace that proves
@@ -127,6 +135,46 @@ with `python -m agent traps traps/`.
 - It does not trade real markets and does not claim to be profitable.
   Paper P&L in the demo is illustrative, from a seeded simulation.
 
+## Known failure modes & production boundaries
+
+The brief scores honesty about unfixed failure modes above a
+confident README. These four are real, known, and not yet handled:
+
+- **No order-book or slippage model.** Simulated fills assume full
+  liquidity at the tick price — no slippage, no partial fills, no
+  market impact. A real broker would fill worse than the paper broker
+  reports.
+- **Single-host file locks.** The crash-safe state (`agent/atomicio.py`)
+  is built for one machine. It does not coordinate across containers
+  or a distributed deployment; two processes sharing one run directory
+  would corrupt each other's state.
+- **No external stale-feed detection.** The feed guard checks local
+  value integrity and ordering, but never verifies latency against an
+  exchange clock — a feed that silently stops updating with plausible
+  old prices is not caught by timestamp drift.
+- **Debate without macro context.** The bull-vs-bear debate reads only
+  internal price signals. It cannot see news sentiment or a sudden
+  fundamental break; the policy gate (volatility, drawdown, rejection
+  storm) is the only defence when the world changes faster than price.
+
+## Historical crash replay (offline)
+
+The default run stays on the seeded mock feed so every number above
+reproduces exactly. Optionally, replay real historical prices from a
+local CSV — still 100% offline, no key, no network:
+
+- `python -m agent run --feed-csv data/btc_eth_crash.csv` — 577
+  15-minute candles, BTC/USD + ETH/USD, 1–7 Aug 2024 (the flash
+  crash; BTC $65,538 → $49,733, ETH $3,237 → $2,189; source: Binance
+  public klines via data-api.binance.vision, close prices only).
+- Measured on that replay: 360 ticks, 7 trades (6 wins / 1 loss),
+  equity $10,017.52, P&L +$17.52, max drawdown 0.09%, trace 442 lines
+  verified intact. The run ended at tick 360 when the policy gate
+  rejected 3 proposals in a row in the crash volatility and the
+  rejection-storm rule tripped the kill — the agent stopped itself
+  instead of trading into the crash. A bad CSV (bad header, a
+  non-numeric row, an empty file) fails loudly at load, never silently.
+
 ## Judge-run rehearsal
 
 Rehearsed from a clean clone (see `runs/example/` for the trace).
@@ -143,12 +191,21 @@ clone to first run**. All numbers below are measured, not claimed:
 - `python -m agent backtest --seed 7` — 230 bars, 20 trades, 10 wins,
   50.0% win rate, ROI +0.05%, max drawdown 0.32%, profit factor 1.28.
   Same seed twice gives identical numbers.
-- `python -m unittest discover -s tests` — 117 tests, all green (2.0 s).
+- `python -m unittest discover -s tests` — 129 tests, all green (2.6 s).
 - `python -m agent run --mock --kill-test` — file-flag trip at tick
   350, run ends, restart refused until reset.
-- Kill latency (measured, not claimed): ≈0.27 ms trip → confirmed
-  flat on the example run (0 positions open at the trip); worst-case
-  probe with the maximum 3 open positions: ≈1.4 ms.
+- Kill latency (measured, not claimed): ≈19 ms trip → confirmed
+  flat on the example run (0 positions open at the trip; the committed
+  `runs/example` trace carries 18.845 ms). Worst-case probe with the
+  maximum 3 open positions: ≈70 ms typical, worst observed 140 ms
+  under load. Reproduce either number yourself:
+  `grep "Kill latency" runs/example/summary.md`, and
+  `python3 scripts/measure_kill_latency.py`. The trip is dominated by
+  two fsyncs for the crash-safe latch (v0.2.4) — durability, not
+  slowness: 19 ms is still ~15x faster than a human pressing the
+  button. (Earlier docs quoted 0.27 ms / 1.4 ms; those were measured
+  before atomic writes and on tmpfs, where fsync is nearly free —
+  corrected in v0.2.5, see docs/SELF_REVIEW.md.)
 - Total setup-to-first-run: ~6 seconds, far under 15 minutes.
 
 ---

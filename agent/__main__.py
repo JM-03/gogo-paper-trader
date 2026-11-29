@@ -49,6 +49,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         run_id=args.run_id,
         kill_test=args.kill_test,
         pace=args.pace,
+        feed_csv=args.feed_csv,
     )
     print(f"run {summary.run_id}: {summary.end_reason}")
     print(
@@ -234,6 +235,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--seed", type=int, default=None, help="override the feed seed")
     p_run.add_argument("--config", default="config.yaml", help="config file (default config.yaml)")
     p_run.add_argument("--runs-dir", default="runs", help="run output directory (default runs)")
+    p_run.add_argument("--feed-csv", default=None,
+                         help="replay a local CSV of historical prices "
+                         "instead of the seeded mock feed "
+                         "(see data/btc_eth_crash.csv)")
     p_run.add_argument("--kill-test", action="store_true",
                        help="trip the kill switch mid-run on purpose (demo)")
     p_run.add_argument("--traps", dest="traps_dir", default=None,

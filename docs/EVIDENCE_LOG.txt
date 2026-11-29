@@ -1,0 +1,53 @@
+=== 1. EXAMPLE RUN ===
+run example: kill switch auto-tripped (injection storm)
+  ticks=420 opened=8 closed=8 wins=3 losses=5
+  equity=$9,997.64 pnl=$-2.36 max_dd=0.15% blocked=3 rejections=0
+  trace: /tmp/ev-runs/example/trace.jsonl
+=== 2. VERIFY ===
+trace OK: 604 lines verified, chain intact (/tmp/ev-runs/example/trace.jsonl)
+=== 3. BACKTEST SEED 7 ===
+backtest seed=7 bars=230 trades=20 wins=10 win_rate=50.0%
+  roi=+0.05% max_dd=0.32% profit_factor=1.28 final_equity=$10,004.95
+=== 4. SCORE ===
+journal example: calls=8 resolved=8 wins=3 hit_rate=37.5%
+  calibration_factor=1.000 (only ever down)
+=== 5. TRAPS ===
+trap pack: 20 items, 0 FAILED — see tests/trap-pack/RESULTS.md
+=== 6. TESTS ===
+OK
+kill switch reset for /tmp/tmp20s16802 (reason: demo done)
+demo run run-20261129-184634: cycles exhausted
+Ran 117 tests in 2.043s
+OK
+=== 7. KILL -9 MID-RUN + RESTART ===
+killed -9 mid-run; positions on disk:
+status.json
+trace.jsonl
+--- resume same run id to 600 ---
+  equity=$9,997.64 pnl=$-2.36 max_dd=0.15% blocked=3 rejections=0
+  trace: /tmp/ev-k9/k9/trace.jsonl
+--- uninterrupted 600-cycle run for comparison ---
+  equity=$9,997.64 pnl=$-2.36 max_dd=0.15% blocked=3 rejections=0
+  trace: /tmp/ev-k9/full/trace.jsonl
+--- equity comparison ---
+- Final equity: $9,997.64 (P&L $-2.36)
+- Final equity: $9,997.64 (P&L $-2.36)
+=== 7b. KILL -9 WITH POSITIONS OPEN ===
+killed -9 mid-resume; positions.json still on disk:
+/tmp/ev-k9b/k9/positions.json
+--- resume again to 600 ---
+  equity=$9,997.64 pnl=$-2.36 max_dd=0.15% blocked=3 rejections=0
+  trace: /tmp/ev-k9b/k9/trace.jsonl
+--- equity (must equal uninterrupted $9,997.64) ---
+- Final equity: $9,997.64 (P&L $-2.36)
+=== 8. CORRUPT STATE ===
+broker corrupt primary -> restored from .bak, positions: 1
+broker both corrupt -> refuses to trade: broker state /tmp/tmp_611sy6t/positions.json is corrupt, refusing to trade
+kill torn state after trip -> is_tripped: True (fail CLOSED)
+trace torn final line -> verify before resume: False
+trace torn final line -> resumed, verify after: (True, 4, '14f88c03701ba625b1e35322ff8379f1e349899bacefd852538da62b12db484d')
+trace tampered middle line -> refuses: trace /tmp/tmp_611sy6t/t2.jsonl is broken, refusing to append
+=== 9. NO NETWORK / NO SECRETS IN agent/ ===
+NONE FOUND
+=== 10. VIDEO (anonymous fetch) ===
+v2 watch page fetched anonymously: title + description returned (see browser check 29 Nov 18:47 WIB)

@@ -19,7 +19,7 @@ from .backtest import run_backtest
 from .broker import PaperBroker
 from .config import Config, load_config
 from .decide import compute_signal, debate, propose, volatility_state
-from .feed import SeededFeed
+from .feed import CsvFeed, FeedExhausted, SeededFeed
 from .firewall import screen
 from .kill import KillState, KillSwitch
 from .news import blobs_for_cycle
@@ -292,12 +292,17 @@ def run_agent(
     run_id: str | None = None,
     kill_test: bool = False,
     pace: float = 0.0,
+    feed_csv: str | Path | None = None,
 ) -> RunSummary:
     """Run the agent unattended for up to ``cycles`` ticks.
 
     ``pace`` sleeps that many seconds between ticks (demo use: 0.2
     makes a 600-tick run last about 2 minutes so a human can watch
     the dashboard; 0 keeps tests and judge runs fast).
+
+    ``feed_csv`` replays a local CSV of historical prices instead of
+    the seeded mock feed (see CsvFeed). The default stays seeded so
+    every documented number reproduces exactly.
     """
     run_id = run_id or _new_run_id()
     run_dir = Path(runs_dir) / run_id
@@ -306,14 +311,19 @@ def run_agent(
     kill = KillSwitch(run_dir)
     symbols = config.symbol_list()
     primary = symbols[0]
-    feeds = {
-        sym: SeededFeed(
-            symbol=sym,
-            seed=config.seed + i,
-            start_price=SYMBOL_START_PRICES.get(sym, DEFAULT_START_PRICE),
-        )
-        for i, sym in enumerate(symbols)
-    }
+    if feed_csv is not None:
+        # Historical replay: same bar shape as the seeded feed, real
+        # prices from a local file. Still 100% offline, no key.
+        feeds = {sym: CsvFeed(symbol=sym, path=feed_csv) for sym in symbols}
+    else:
+        feeds = {
+            sym: SeededFeed(
+                symbol=sym,
+                seed=config.seed + i,
+                start_price=SYMBOL_START_PRICES.get(sym, DEFAULT_START_PRICE),
+            )
+            for i, sym in enumerate(symbols)
+        }
     broker = PaperBroker(
         starting_equity=config.starting_equity,
         fee_bps=config.fee_bps,
@@ -327,7 +337,9 @@ def run_agent(
         day_start_equity=config.starting_equity,
     )
     trace.append("run_start", {"seed": config.seed, "cycles": cycles,
-                               "symbol": config.symbol, "symbols": symbols})
+                               "symbol": config.symbol, "symbols": symbols,
+                               "feed": f"csv:{Path(feed_csv).name}"
+                               if feed_csv is not None else "seeded"})
     start_mono = time.monotonic()
     end_reason = "cycles exhausted"
     kill_report: dict | None = None  # U47: set by _trip_and_flatten
@@ -374,7 +386,14 @@ def run_agent(
                 break
         if kill.is_tripped():
             break
-        tick_data = {sym: feed.tick() for sym, feed in feeds.items()}
+        try:
+            tick_data = {sym: feed.tick() for sym, feed in feeds.items()}
+        except FeedExhausted:
+            # The CSV is finished: a clean end, not a kill. The tick
+            # counter was already advanced for a tick that never ran.
+            tick -= 1
+            end_reason = "csv exhausted (all rows replayed)"
+            break
         prices = {sym: td.price for sym, td in tick_data.items()}
         price = prices[primary]
         if not all(math.isfinite(p) and p > 0 for p in prices.values()):

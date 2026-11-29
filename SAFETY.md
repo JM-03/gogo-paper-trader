@@ -72,8 +72,17 @@ logged with the reason.
 **Measured, not claimed (U47):** every trip goes through one helper
 (`_trip_and_flatten` in `agent/run.py`) that records trip → confirmed
 flat in the `kill` trace event, the run summary and the backtest:
-≈0.27 ms on the example run (0 positions open at the trip);
-worst-case probe with the maximum 3 open positions: ≈1.4 ms.
+≈19 ms on the example run (0 positions open at the trip; the
+committed `runs/example` trace carries 18.845 ms); worst-case probe
+with the maximum 3 open positions: ≈70 ms typical, worst observed
+140 ms under load. Reproduce: `grep "Kill latency"
+runs/example/summary.md` and
+`python3 scripts/measure_kill_latency.py` (the probe runs on the repo
+disk on purpose — /tmp is a tmpfs where fsync is nearly free, and an
+early probe there understated the number at 1.4 ms). The trip is
+dominated by two fsyncs for the crash-safe latch (v0.2.4): durability
+costs ~19 ms, and 19 ms is still ~15x faster than a human pressing
+the button.
 Flatness is verified by re-reading the broker's live position list,
 not by trusting the close calls. **Best effort (U48):** a fault
 closing one position is recorded (`kill_close_failed` event) and
@@ -210,6 +219,19 @@ influenced a decision.
 - Trap pack 29 Nov 2026: 20/20 run, 0 failed. No failure modes
   found in the pack run; the 17 clean files passed through safely
   because they contained no instruction, as they should.
+
+### Production boundaries (not yet handled)
+
+- **No order-book or slippage model** — fills assume full liquidity
+  at the tick price; no slippage, partial fills, or market impact.
+- **Single-host file locks** — `agent/atomicio.py` coordinates one
+  machine only; two processes sharing a run directory would corrupt
+  each other's state.
+- **No external stale-feed detection** — the feed guard checks local
+  integrity and ordering, not latency against an exchange clock.
+- **Debate without macro context** — bull vs bear reads only internal
+  price signals; the policy gate is the only defence when the world
+  changes faster than price.
 
 ## Secrets
 

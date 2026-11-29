@@ -63,6 +63,30 @@ crash: positions are persisted to disk on every fill, and on restart
 the agent replays the bars it missed — a stop touched while the
 process was dead still fires at the persisted stop price (U42).
 
+## Architecture contract — decision/risk vs executor
+
+Three layers, one direction only. The decision layer may propose; the
+risk layer may veto; the executor may only execute what survived both.
+Nothing below ever calls upward.
+
+- **Decision** (`agent/decide.py`): bull vs bear debate, rule-based,
+  deterministic. It proposes a trade with size, stop and target — or
+  proposes nothing. It never touches money, the broker, or the kill
+  switch.
+- **Risk** (`agent/policy.py`): 12 ordered hard checks, kill first,
+  fail-closed. It approves or vetoes a proposal and nothing else. It
+  never opens a position itself.
+- **Executor** (`agent/broker.py`, `agent/feed.py`): the paper broker
+  and the price feed. The broker's interface is the contract a real
+  broker must implement to replace it — `open_position`,
+  `close_position`, `check_exits`, `equity`, `ledger_check` — and the
+  feed's is `tick()` returning a price + bar. Swap the executor and
+  every policy rule, every kill layer and every trace line still
+  applies unchanged, because none of them know the broker is paper.
+  That is the whole point of the firewall framing: the gate is
+  broker-agnostic by construction, and the paper broker is the
+  demonstration, not the product.
+
 ## Decision rules (adopted from the best repos, written fresh here)
 
 Every proposed trade must carry: a thesis + invalidation (what would
