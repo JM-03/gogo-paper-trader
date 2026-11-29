@@ -132,18 +132,18 @@ with `python -m agent traps traps/`.
 Rehearsed from a clean clone (see `runs/example/` for the trace).
 Re-measured 29 Nov 2026 from a fresh clone of the pushed repo
 (code commit `30a381e`): clone 1.1 s, `python3 -m venv .venv` 4.2 s,
-`pip install -r requirements.txt` 0.5 s, first run 0.3 s — **~6 s from
+`pip install -r requirements.txt` 0.5 s, first run 0.9 s — **~6 s from
 clone to first run**. All numbers below are measured, not claimed:
 
 - `python -m agent run --mock` — 420 ticks, 8 paper trades across
   BTC/USD + ETH/USD (3 wins / 5 losses), 3 hostile news items blocked,
-  auto kill-switch trip on the third block; ~0.2 s at default pace,
+  auto kill-switch trip on the third block; ~0.9 s at default pace,
   ~90 s at `--pace 0.2`. No key, no network.
 - `python -m agent verify runs/example` — hash chain intact (604 lines).
 - `python -m agent backtest --seed 7` — 230 bars, 20 trades, 10 wins,
   50.0% win rate, ROI +0.05%, max drawdown 0.32%, profit factor 1.28.
   Same seed twice gives identical numbers.
-- `python -m unittest discover -s tests` — 107 tests, all green (2.9 s).
+- `python -m unittest discover -s tests` — 117 tests, all green (2.0 s).
 - `python -m agent run --mock --kill-test` — file-flag trip at tick
   350, run ends, restart refused until reset.
 - Kill latency (measured, not claimed): ≈0.27 ms trip → confirmed

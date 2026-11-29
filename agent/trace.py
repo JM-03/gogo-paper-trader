@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+
+from .atomicio import atomic_write_text
 from pathlib import Path
 
 GENESIS_HASH = "0" * 64
@@ -34,7 +36,17 @@ class TraceWriter:
             # Resume an existing trace: replay it to continue the chain.
             ok, last_seq, last_hash = verify_trace(self.path)
             if not ok:
-                raise ValueError(f"trace {self.path} is broken, refusing to append")
+                # U49: a crash mid-append leaves a torn FINAL line. Cut
+                # just that line and continue the chain from the last
+                # good one — the audit trail must not brick the agent
+                # it protects. A break anywhere else is tampering:
+                # still refuse.
+                good, last_hash, torn_tail = _torn_tail(self.path)
+                if not torn_tail:
+                    raise ValueError(f"trace {self.path} is broken, refusing to append")
+                atomic_write_text(
+                    self.path, "".join(line + "\n" for line in good))
+                last_seq = len(good)
             self.seq = last_seq
             self.prev_hash = last_hash
 
@@ -52,8 +64,52 @@ class TraceWriter:
         line = {**payload, "prev_hash": self.prev_hash, "hash": line_hash}
         with self.path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(line, sort_keys=True) + "\n")
+            fh.flush()  # U49: shrink the crash window to the write itself
         self.prev_hash = line_hash
         return line
+
+
+def _torn_tail(path: str | Path) -> tuple[list[str], str, bool]:
+    """Split a broken trace into its verified prefix and a verdict.
+
+    Returns (good_lines, last_good_hash, torn_tail). ``torn_tail`` is
+    True only when the LAST line fails to parse as JSON — the signature
+    of a crash mid-append. A complete line that fails the chain (wrong
+    seq, prev_hash or hash) is tampering, even at the tail, and the
+    caller must refuse to resume.
+    """
+    path = Path(path)
+    try:
+        lines = [raw for raw in path.read_text(encoding="utf-8").splitlines()
+                 if raw.strip()]
+    except OSError:
+        return [], GENESIS_HASH, False
+    prev_hash = GENESIS_HASH
+    good: list[str] = []
+    for idx, raw in enumerate(lines):
+        try:
+            line = json.loads(raw)
+        except json.JSONDecodeError:
+            # A partial write: the line was cut off mid-append. That is
+            # a crash signature — but only when it is the LAST line.
+            # A partial line in the middle means the file was rewritten.
+            return good, prev_hash, idx == len(lines) - 1
+        seq = len(good) + 1
+        if line.get("seq") != seq or line.get("prev_hash") != prev_hash:
+            # Complete line, wrong chain: tampering, never a torn tail.
+            return good, prev_hash, False
+        payload = {
+            "seq": line["seq"],
+            "ts": line.get("ts"),
+            "run_id": line.get("run_id"),
+            "type": line.get("type"),
+            "data": line.get("data"),
+        }
+        if _line_hash(prev_hash, payload) != line.get("hash"):
+            return good, prev_hash, False
+        prev_hash = line["hash"]
+        good.append(raw)
+    return good, prev_hash, False
 
 
 def verify_trace(path: str | Path) -> tuple[bool, int, str]:

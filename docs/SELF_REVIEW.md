@@ -278,3 +278,37 @@ Tests 102 → 107, all green. Example run, backtest seed 7, score
 and trap pack (20/0) re-verified unchanged on the new code.
 Score stands: **5.00 / 5 + safety 4/4**; the Best Kill Switch
 ($100) case is now measured, not asserted.
+
+## Addendum — sweep 8 implementation (29 Nov ~10:10 WIB, U49)
+
+Research sweep 8 (reliability traps) found the worst hole yet in the
+safety story — one root cause, three places:
+
+- **The kill latch failed OPEN on a corrupt state file.** `kill.py
+  _load` swallowed JSONDecodeError and returned "untripped": a torn
+  write after a trip silently released the latch on restart. The
+  latch now FAILS CLOSED — an unreadable state file reads as tripped
+  (layer `corrupt-state`), cleared only by a human reset with a
+  reason — and falls back to the `.bak` copy first.
+- **The broker's only state copy could tear.** `save_state` used a
+  plain truncating write on every fill; a crash mid-write left a
+  truncated `positions.json` and `_restore_state` raised, so the
+  agent could not restart at all — U42's crash-surviving stops lost
+  with the only copy. Writes are now atomic (temp + fsync + replace
+  + fsync dir) with a `.bak` fallback; the broker refuses to trade
+  only when both copies are unusable.
+- **A torn trace line bricked the next run.** `TraceWriter` refused
+  any broken trace at startup. Now only a torn FINAL line is cut on
+  resume (and only when it fails to parse — a crash signature); a
+  complete line that fails the chain is tampering and still refuses.
+
+Design correction during the fix: the first version of the torn-tail
+check accepted any broken last line, which would also have accepted a
+tampered last line — the existing test caught it. The rule is now
+parse-failure-only.
+
+Tests 107 → 117, all green. Example run, backtest seed 7, score and
+trap pack (20/0) re-verified unchanged; U42 crash-restart still
+reproduces the uninterrupted run exactly ($9,997.64). Run time rose
+0.2 s → 0.9 s from the per-fill fsyncs — README updated to the
+measured number. Score stands: **5.00 / 5 + safety 4/4**.

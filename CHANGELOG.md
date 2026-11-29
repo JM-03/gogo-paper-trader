@@ -18,6 +18,17 @@ All notable changes to Gogo Paper Trader, newest first.
 - U45 — trap pack re-run on the current code: 20 items, 0 failed.
 - Tests: 102, all green (was 90).
 
+## v0.2.4 — 29 Nov 2026 (sweep 8: reliability traps, U49)
+
+- Crash-safe durable state: atomic writes (temp + fsync + replace +
+  fsync dir) with a `.bak` fallback for `positions.json` and the kill
+  `state.json`; the kill latch now FAILS CLOSED on an unreadable
+  state file (it used to return "untripped" — a torn write after a
+  trip silently released the latch); a torn final trace line is cut
+  on resume, while a complete line that fails the chain still
+  refuses as tampering. 10 new tests; 117 green. U42 crash-restart
+  still reproduces the uninterrupted run exactly.
+
 ## v0.2.3 — 29 Nov 2026 (sweep 7: kill-switch depth, U47/U48)
 
 - Measured kill latency: every trip goes through one

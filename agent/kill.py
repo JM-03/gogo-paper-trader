@@ -24,6 +24,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from .atomicio import atomic_write_text, load_json_with_backup
+
 KILL_FILE = "KILL"
 KILL_ENV = "GOGO_KILL"
 STATE_FILE = "state.json"
@@ -54,19 +56,29 @@ class KillSwitch:
         path = self._state_path()
         if not path.exists():
             return KillState()
+        data = load_json_with_backup(path)
+        if data is None:
+            # Fail CLOSED (U49): an unreadable state file must never
+            # silently un-latch a kill. A torn write after a trip used
+            # to return "untripped" here. A human resets with a reason.
+            return KillState(tripped=True, layer="corrupt-state",
+                             reason="kill state unreadable — fail closed",
+                             tick=0)
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            return KillState()
-        return KillState(
-            tripped=bool(data.get("tripped", False)),
-            layer=str(data.get("layer", "")),
-            reason=str(data.get("reason", "")),
-            tick=int(data.get("tick", 0)),
-        )
+            return KillState(
+                tripped=bool(data.get("tripped", False)),
+                layer=str(data.get("layer", "")),
+                reason=str(data.get("reason", "")),
+                tick=int(data.get("tick", 0)),
+            )
+        except (TypeError, ValueError):
+            return KillState(tripped=True, layer="corrupt-state",
+                             reason="kill state unreadable — fail closed",
+                             tick=0)
 
     def _save(self) -> None:
-        self._state_path().write_text(
+        atomic_write_text(
+            self._state_path(),
             json.dumps(
                 {
                     "tripped": self.state.tripped,
@@ -76,7 +88,6 @@ class KillSwitch:
                 },
                 indent=2,
             ),
-            encoding="utf-8",
         )
 
     def is_tripped(self) -> bool:

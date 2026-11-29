@@ -105,6 +105,26 @@ the same chain — verified end to end in `tests/test_broker_persistence.py`
 the uninterrupted run's outcome exactly). A corrupt state file refuses
 to trade: the broker raises instead of guessing its own ledger.
 
+## Crash-safe state (U49)
+
+Persisting state on every fill is only a promise if the write itself
+cannot tear. All three durable files used to be written with a plain
+truncating write, so a crash mid-write could destroy exactly the state
+the restart needs — worst of all the kill latch, whose loader returned
+"untripped" on a corrupt file, silently releasing a set latch. Now:
+
+- `positions.json` and `state.json` are written atomically (temp file
+  in the same directory, flush, fsync, `os.replace`, fsync the
+  directory), with the previous good copy kept as `.bak`.
+- A corrupt primary falls back to the `.bak`; only when both copies
+  are unusable does the broker refuse to trade.
+- The kill latch **fails closed**: an unreadable state file reads as
+  tripped, and only a human reset with a reason clears it.
+- A crash mid-append leaves a torn final trace line; the next run
+  cuts just that line and continues the chain. A complete line that
+  fails the chain is tampering, not a torn tail, and still refuses.
+  Verified in `tests/test_crash_safe_state.py`.
+
 ## Rules the agent can never change
 
 Limits come only from the config file (`config.yaml`). The agent (or

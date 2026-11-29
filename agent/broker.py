@@ -12,6 +12,8 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .atomicio import atomic_write_text
+
 
 @dataclass
 class Position:
@@ -97,7 +99,12 @@ class PaperBroker:
         return float(price)
 
     def save_state(self, tick: int) -> None:
-        """Persist the whole broker state to ``state_path`` (U42)."""
+        """Persist the whole broker state to ``state_path`` (U42).
+
+        Atomic (U49): a crash mid-write leaves the old file or the
+        new file, never a torn one; the previous good copy is kept
+        at ``<state_path>.bak`` for the restore fallback.
+        """
         if self.state_path is None:
             return
         payload = {
@@ -107,28 +114,40 @@ class PaperBroker:
             "fills": [asdict(f) for f in self.fills],
             "closed": [asdict(t) for t in self.closed],
         }
-        Path(self.state_path).write_text(
-            json.dumps(payload, indent=2), encoding="utf-8"
-        )
+        atomic_write_text(self.state_path, json.dumps(payload, indent=2))
 
     def _restore_state(self) -> None:
         """Restore a state file written by :meth:`save_state`.
 
-        Raises ValueError on a corrupt file: a broker that cannot
-        prove its own ledger must not trade.
+        Tries the primary, then the ``.bak`` copy (U49): a file that
+        parses but has the wrong shape falls back too, not just an
+        unparsable one. Raises ValueError only when both copies are
+        unusable: a broker that cannot prove its own ledger must not
+        trade.
         """
         assert self.state_path is not None
-        try:
-            payload = json.loads(Path(self.state_path).read_text(encoding="utf-8"))
-            positions = [Position(**p) for p in payload["positions"]]
-            fills = [Fill(**f) for f in payload["fills"]]
-            closed = [ClosedTrade(**t) for t in payload["closed"]]
-            cash = float(payload["cash"])
-            last_tick = int(payload["last_tick"])
-        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
-            raise ValueError(
-                f"broker state {self.state_path} is corrupt, refusing to trade"
-            ) from exc
+        for candidate in (self.state_path, Path(str(self.state_path) + ".bak")):
+            try:
+                payload = json.loads(Path(candidate).read_text(encoding="utf-8"))
+                positions = [Position(**p) for p in payload["positions"]]
+                fills = [Fill(**f) for f in payload["fills"]]
+                closed = [ClosedTrade(**t) for t in payload["closed"]]
+                cash = float(payload["cash"])
+                last_tick = int(payload["last_tick"])
+            except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+                continue
+            self.cash = cash
+            self.positions = positions
+            self.fills = fills
+            self.closed = closed
+            self.fills_by_key = {
+                f.idempotency_key: f for f in fills if f.idempotency_key
+            }
+            self.restored_tick = last_tick
+            return
+        raise ValueError(
+            f"broker state {self.state_path} is corrupt, refusing to trade"
+        )
         self.cash = cash
         self.positions = positions
         self.fills = fills
