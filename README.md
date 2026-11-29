@@ -275,10 +275,10 @@ python examples/external_agent.py   # 3 proposals -> the gate
 ## Judge-run rehearsal
 
 Rehearsed from a clean clone (see `runs/example/` for the trace).
-Re-measured 29 Nov 2026 from a fresh clone of the pushed repo
-(code commit `eae941b`, v0.2.8): clone 1.4 s, 163 tests green in
-4.3 s, first run 0.7 s — **~7 s from clone to first run**. All numbers
-below are measured, not claimed:
+Re-measured 30 Nov 2026 from a fresh clone of the pushed repo
+(code commit `7bc6772`, v0.2.12): clone 1.7 s, venv 4.1 s, pip install
+5.7 s, 182 tests green in 14.8 s, first run 1.2 s — **~13 s from clone
+to first run**. All numbers below are measured, not claimed:
 
 - `python -m agent run --mock` — 420 ticks, 8 paper trades across
   BTC/USD + ETH/USD (3 wins / 5 losses), 3 hostile news items blocked,
