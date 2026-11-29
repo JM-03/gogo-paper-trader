@@ -89,3 +89,31 @@ agent's own fetcher, which sends a User-Agent — a bare urllib
 call gets HTTP 403 from Coinbase). Same 12 h budget; first trade
 possible from tick 150 (~05:36 WIB). Healthy at start: tick 2,
 equity $10,000, kill False.
+
+**Run 5 outcome (ended 30 Nov ~06:02 WIB, tick 192): the FIRST
+live trades.** At tick 150 — the first possible tick after
+warm-up — the agent opened two shorts: BTC/USD 0.0033654 @
+59414.93 and ETH/USD 0.1220219 @ 1638.62. Two more ETH short
+orders followed (tick 170 @ 1633.04, tick 180 @ 1637.555);
+at death the book held BTC short from tick 150 and ETH short
+from tick 180, equity $9,999.13 (P&L -$0.87), kill untripped,
+feed Binance Vision throughout. Death was the SECOND VM restart
+of the night (~06:02 WIB, uptime 4 min at 06:06 WIB) — the run
+died mid-flight with 2 paper positions open; nothing to flatten
+(the run is dead, the positions are paper-only ledger entries,
+no real money at stake). Trace verified intact (192 ticks + 4
+orders + 2 fills). The restart also killed the in-flight
+YouTube upload retry and wiped /tmp/gp-pages a second time
+(monitor fixed by hand again, same identity fix). Lesson
+recorded: a 12 h continuous run cannot be promised on this host
+— deployments replace the VM roughly hourly; the long-run
+evidence is the fail-closed mechanism working live (3 feed-down
+auto-trips + 2 host-restart deaths, $10,000 intact every time)
+plus run 5's first real live trades.
+
+**Run 6 started 30 Nov ~06:07 WIB** (new run-id
+`live-overnight-6`, same command, HEAD 4f1e0f1 — code identical
+to 7bc6772). Feed verified up before restart: Vision BTC 58807.32,
+Coinbase 58894.40. Same 12 h budget; first trade possible from
+tick 150 (~07:22 WIB). Healthy at start: tick 2, equity $10,000,
+kill False.
