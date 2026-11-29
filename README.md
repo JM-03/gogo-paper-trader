@@ -186,9 +186,9 @@ local CSV — still 100% offline, no key, no network:
 
 Rehearsed from a clean clone (see `runs/example/` for the trace).
 Re-measured 29 Nov 2026 from a fresh clone of the pushed repo
-(code commit `83619ca`): clone 1.1 s, `python3 -m venv .venv` 4.2 s,
-`pip install -r requirements.txt` 0.5 s, first run 0.9 s — **~6 s from
-clone to first run**. All numbers below are measured, not claimed:
+(code commit `2480a35`): clone 1.3 s, 138 tests green in 4.6 s,
+first run 0.9 s — **~7 s from clone to first run**. All numbers below
+are measured, not claimed:
 
 - `python -m agent run --mock` — 420 ticks, 8 paper trades across
   BTC/USD + ETH/USD (3 wins / 5 losses), 3 hostile news items blocked,
