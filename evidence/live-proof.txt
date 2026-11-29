@@ -1,0 +1,24 @@
+Live paper proof — real prices, paper money (29 Nov 2026 ~21:16 WIB)
+
+Independent cross-check (curl, before the run):
+  BTCUSDT forming 1m close: 59639.11
+  ETHUSDT forming 1m close: 1653.65
+
+The live run's own ticks (python -m agent run --feed-live --run-id live-proof --cycles 12 --pace 5):
+  tick 1: BTC/USD 59623.08  ETH/USD 1653.46
+  tick 2: BTC/USD 59623.08  ETH/USD 1653.46
+  tick 3: BTC/USD 59623.08  ETH/USD 1653.46
+  tick 4: BTC/USD 59623.08  ETH/USD 1653.46
+  tick 5: BTC/USD 59623.08  ETH/USD 1653.46
+  tick 6: BTC/USD 59623.08  ETH/USD 1653.46
+  tick 7: BTC/USD 59632.36  ETH/USD 1654.01
+  tick 8: BTC/USD 59632.36  ETH/USD 1654.01
+  tick 9: BTC/USD 59632.36  ETH/USD 1654.01
+  tick 10: BTC/USD 59632.36  ETH/USD 1654.01
+  tick 11: BTC/USD 59632.36  ETH/USD 1654.01
+  tick 12: BTC/USD 59632.36  ETH/USD 1654.01
+
+Tick 1 BTC 59623.08 sits ~0.03% under the curl price taken a minute
+earlier (real market drift, not a mock); tick 12 BTC 59632.36 shows
+the price moving between polls. Feed: live:binance-vision, keyless,
+stdlib urllib only. Trace verified: see live-proof-verify.txt.

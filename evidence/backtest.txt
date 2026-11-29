@@ -1,0 +1,2 @@
+backtest seed=7 bars=230 trades=17 wins=10 win_rate=58.8%
+  roi=+0.16% max_dd=0.21% profit_factor=1.93 final_equity=$10,016.32

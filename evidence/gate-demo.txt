@@ -1,0 +1,5 @@
+external agent: 3 proposals -> Gogo risk gate
+  1. sensible long: APPROVED (APPROVED) — all checks passed requested=0.002000 -> approved=0.002000
+  2. same trade, 10x size: APPROVED (APPROVED) — all checks passed (size reduced to fit: position cap) requested=0.020000 -> approved=0.004000
+  3. no thesis at all: VETOED (MISSING_THESIS) — thesis or invalidation missing
+gate never executes: a vetoed proposal is simply not placed.

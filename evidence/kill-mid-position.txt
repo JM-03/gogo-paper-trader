@@ -1,0 +1,24 @@
+Kill in the middle of open positions (29 Nov 2026 ~21:17 WIB)
+
+Run: python -m agent run --run-id kill-midpos --cycles 600 --pace 0.05
+At tick 151 the dashboard showed 2 open positions:
+  BTC/USD short 0.004402567340932639
+  ETH/USD long 0.06926993378015806
+A KILL flag was then written (layer: file). The kill event from
+trace.jsonl (seq 164, hash-chained):
+
+{
+  "confirmed_flat": true,
+  "kill_latency_ms": 34.286,
+  "layer": "file",
+  "ledger_reconciled": true,
+  "positions_closed": 2,
+  "positions_failed": [],
+  "positions_remaining": [],
+  "reason": "KILL flag present",
+  "tick": 152
+}
+
+2 positions closed, 0 failed, ledger reconciled, confirmed flat,
+34.286 ms trip -> confirmed flat. Full summary: kill-mid-position-summary.md.
+Trace verified: see kill-midpos-verify.txt.

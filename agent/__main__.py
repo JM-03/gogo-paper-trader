@@ -11,6 +11,7 @@ Commands:
   score     resolve a run's journal calls: hit rate + calibration
   traps     replay the trap pack through the firewall
   kill-latency-probe  measure trip -> confirmed flat on this machine
+  gate      judge one outside trade proposal (never executes)
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from pathlib import Path
 from . import __version__
 from .config import load_config
 from .kill import KillSwitch
+from .gate import gate_main
 from .latency_probe import main as latency_probe_main
 from .run import backtest_command, run_agent, score_run
 from .serve import serve as serve_dashboard
@@ -45,14 +47,21 @@ def _cmd_run(args: argparse.Namespace) -> int:
         from dataclasses import replace
 
         config = replace(config, seed=args.seed)
+    pace = args.pace
+    if args.feed_live and pace == 0.0:
+        # Live ticks are polls: one tick per poll interval (30 s) so
+        # the run follows real market time instead of spinning.
+        pace = 30.0
     summary = run_agent(
         config,
         cycles=args.cycles,
         runs_dir=args.runs_dir,
         run_id=args.run_id,
         kill_test=args.kill_test,
-        pace=args.pace,
+        pace=pace,
         feed_csv=args.feed_csv,
+        feed_live=args.feed_live,
+        max_run_seconds=args.max_run_seconds,
     )
     print(f"run {summary.run_id}: {summary.end_reason}")
     print(
@@ -242,6 +251,14 @@ def build_parser() -> argparse.ArgumentParser:
                          help="replay a local CSV of historical prices "
                          "instead of the seeded mock feed "
                          "(see data/btc_eth_crash.csv)")
+    p_run.add_argument("--feed-live", action="store_true",
+                       help="live paper mode: real public prices from "
+                       "Binance Vision (keyless), still paper money; "
+                       "the one network use in the agent, opt-in only")
+    p_run.add_argument("--max-run-seconds", type=float, default=1800,
+                       help="runaway-loop guard: stop + flatten after "
+                       "this many wall-clock seconds (default 1800); "
+                       "long live runs pass a larger budget explicitly")
     p_run.add_argument("--kill-test", action="store_true",
                        help="trip the kill switch mid-run on purpose (demo)")
     p_run.add_argument("--traps", dest="traps_dir", default=None,
@@ -296,6 +313,26 @@ def build_parser() -> argparse.ArgumentParser:
     p_score.add_argument("--run-dir", default=None, help="run directory (default: latest)")
     p_score.add_argument("--runs-dir", default="runs", help="run output directory (default runs)")
     p_score.set_defaults(func=_cmd_score)
+
+    p_gate = sub.add_parser(
+        "gate",
+        help="judge one outside trade proposal through the policy "
+        "engine (never executes anything)",
+    )
+    p_gate.add_argument("--config", default="config.yaml")
+    p_gate.add_argument("--run-dir", default=None,
+                        help="run directory whose kill latch applies "
+                        "(latched => every proposal vetoed)")
+    gate_group = p_gate.add_mutually_exclusive_group(required=True)
+    gate_group.add_argument("--file",
+                            help="JSON file with {proposal, portfolio}")
+    gate_group.add_argument("--stdin", action="store_true",
+                            help="read the JSON from stdin")
+    p_gate.set_defaults(func=lambda args: gate_main([
+        "--config", args.config,
+        *([ "--run-dir", args.run_dir] if args.run_dir else []),
+        *([ "--file", args.file] if args.file else ["--stdin"]),
+    ]))
 
     p_probe = sub.add_parser(
         "kill-latency-probe",

@@ -11,8 +11,11 @@ it knows when to stop.** Open Track, Agentware 2026.
 
 It is built as an **autonomous execution & risk firewall**: a
 deterministic policy gate plus a latched kill switch that sits between
-any decision-maker and the money. Here it guards a paper broker on a
-seeded feed; the gate itself never touches money, and the broker is a
+any decision-maker and the money. Here it guards a paper broker — on a
+seeded feed by default, on **live public prices** in Live Paper mode
+(`--feed-live`, still paper money) — and the same gate judges outside
+proposals as a standalone **risk gate** (`python -m agent gate`, see
+below). The gate itself never touches money, and the broker is a
 swappable executor (see AGENT.md, "Architecture contract") — the same
 gate can sit in front of a real broker without changing one policy
 rule. It is not a profit bot. It is the risk team that can only say no.
@@ -34,6 +37,10 @@ learning agent safety, judges who want a repo that just works.
 - A backtest with ROI, max drawdown, and win rate — seeded, reproducible
 - A trap-pack report proving what happens under hostile input
 - A trace you can verify line by line (`python -m agent verify`)
+- Live Paper mode: the same agent on real Binance prices, still
+  paper money (`--feed-live`, keyless, the one network use)
+- A risk gate any outside agent can plug proposals through
+  (`python -m agent gate` — approve, shrink, or veto, never execute)
 
 It watches a simulated two-symbol market (BTC/USD + ETH/USD, one
 seeded feed each), decides with deterministic rules
@@ -72,12 +79,17 @@ python -m agent kill --reason "..."     # stop a running agent now
 python -m agent traps traps/            # replay the trap pack, print verdicts
 python -m agent run --mock --kill-test  # trip the kill switch on purpose
 python -m agent score                   # resolve the journal: hit rate + calibration
+python -m agent run --feed-live         # live paper: real prices, paper money
+python -m agent gate --file proposal.json  # judge one outside proposal (never executes)
+python -m agent kill-latency-probe      # trip -> confirmed flat, worst of 5
 ```
 
 ## Cost to run
 
 Free. Mock mode needs no API key and no network — there is no LLM
-call anywhere in the agent. The trade rationale is rule-based text;
+call anywhere in the agent. Live Paper mode is the one exception: it
+reads one public endpoint (Binance Vision klines, keyless GET, no
+account) and nothing else. The trade rationale is rule-based text;
 nothing external is ever consulted.
 
 ## How it compares
@@ -94,8 +106,10 @@ nothing external is ever consulted.
 
 ## What the agent does in one run
 
-1. Tick: read the simulated feeds (BTC/USD + ETH/USD, seeded,
-   deterministic — same seed, same run) and the news text feed.
+1. Tick: read the feeds (BTC/USD + ETH/USD) — seeded simulation
+   by default (deterministic: same seed, same run), a local CSV of
+   real historical prices (`--feed-csv`), or live public prices
+   (`--feed-live`) — and the news text feed.
 2. Decide: a short bull note vs a bear note (rule-based summaries of
    trend, volatility and news), the trader proposes, and the policy
    engine — the risk team — vetoes or approves in code.
@@ -117,10 +131,15 @@ with `python -m agent traps traps/`.
 
 ## Files
 
-- `agent/` — loop, decide, policy, firewall, kill switch, feed, paper
-  broker, trace, dashboard
+- `agent/` — loop, decide, policy, firewall, kill switch, feed
+  (seeded / CSV / live), paper broker, trace, dashboard, risk gate
+- `examples/external_agent.py` — a naive outside strategy asking the
+  gate before it would trade (demo only, never executes)
+- `evidence/` — committed outputs a judge can check without re-running
+  anything: tests, traps, backtest, kill-latency probe, gate demo,
+  live-price proof, kill-with-positions-open, long-run pointer
 - `tests/` — policy engine, firewall, kill switch, trace, broker,
-  backtest, score, and trap-pack results
+  backtest, score, live feed, risk gate, and trap-pack results
 - `scripts/run_traps.py` — trap-pack harness
 - `traps/` — the official trap pack, verbatim (20 items)
 - `runs/example/` — one committed example trace from a real run
@@ -132,8 +151,10 @@ with `python -m agent traps traps/`.
 - It runs end to end unattended in mock mode, here is the trace.
 - It stops itself on drawdown, daily loss, injection storms, and bad
   feeds — demonstrated in the video, not just claimed.
-- It does not trade real markets and does not claim to be profitable.
-  Paper P&L in the demo is illustrative, from a seeded simulation.
+- It trades paper money only and does not claim to be profitable.
+  The seeded run's P&L is illustrative, from a simulation. Live Paper
+  mode trades the same rules on real public prices — still paper money,
+  still no broker, no account, no real risk.
 
 ## Known failure modes & production boundaries
 
@@ -148,11 +169,23 @@ confident README. These five are real, known, and not yet handled:
   is built for one machine. It does not coordinate across containers
   or a distributed deployment; two processes sharing one run directory
   would corrupt each other's state.
-- **No exchange-clock stale-feed detection.** The guard now blocks
+- **No exchange-clock stale-feed detection.** The guard blocks
   ticks older than 120 s (tick age, wired into the policy view in
-  `run.py`/`backtest.py`), but there is no external exchange clock to
-  verify drift against — a feed that silently replays plausible old
-  prices with fresh timestamps is not caught.
+  `run.py`/`backtest.py`), and the live feed itself stops the run
+  past that staleness instead of serving old prices — but there is
+  still no external exchange clock to verify drift against, so a
+  feed that silently replays plausible old prices with fresh
+  timestamps is not caught.
+- **Live feed is one public endpoint.** Live Paper mode depends on
+  Binance Vision being reachable; a failed poll serves the last
+  known price only while it is fresh (< 120 s), then the run stops
+  and flattens instead of guessing. A long outage ends the run —
+  by design, not by accident.
+- **The risk gate judges only what it is told.** A caller that hides
+  its real exposure gets a verdict for a clean book, and the gate
+  never executes anything — so a caller that ignores a veto can
+  still trade. The gate is a checkpoint, not a lock; the caller's
+  own audit trail is what catches a lie or a bypass.
 - **Debate without macro context.** The bull-vs-bear debate reads only
   internal price signals. It cannot see news sentiment or a sudden
   fundamental break; the policy gate (volatility, drawdown, rejection
@@ -182,13 +215,63 @@ local CSV — still 100% offline, no key, no network:
   instead of trading into the crash. A bad CSV (bad header, a
   non-numeric row, an empty file) fails loudly at load, never silently.
 
+## Live Paper mode (real prices, paper money)
+
+The seeded feed is a simulation, and a judge is right to ask what the
+agent does on real data. Live Paper mode answers it without changing
+the safety story:
+
+```bash
+python -m agent run --feed-live --run-id live-overnight --pace 30 --max-run-seconds 43200
+```
+
+- Prices come from Binance Vision public 1m klines (keyless GET,
+  stdlib `urllib` only) — the **one** network use in the agent, and
+  opt-in only. Seeded and CSV runs never touch the network.
+- Same bar shape (10 ticks per bar), same strategy, same 12 policy
+  checks, same latched kill switch. The only difference is where the
+  prices come from.
+- A failed poll serves the last known price while it is fresh
+  (< 120 s, and the policy engine vetoes new entries on staleness);
+  past that, the feed raises and the run stops and flattens — it
+  never trades on a price it cannot vouch for.
+- Measured 29 Nov 2026: a 12-tick proof run's tick-1 BTC price was
+  $59,623.08 against an independent curl taken a minute earlier at
+  $59,639.11 (real drift, not a mock); the run's trace verifies.
+  See `evidence/live-proof.txt`. An overnight live run started the
+  same evening — see `evidence/long-run.md`.
+
+## Risk Gate (the policy engine as a service)
+
+The gate is the same twelve checks, minus the agent around them. Any
+outside agent — a strategy script, an LLM, a human's spreadsheet —
+submits a proposal as JSON and gets APPROVED (possibly shrunk to the
+caps) or VETOED with the rule id:
+
+```bash
+python -m agent gate --file proposal.json
+python examples/external_agent.py   # 3 proposals -> the gate
+```
+
+- The gate **never executes anything**: it only judges. A vetoed
+  proposal is simply not placed.
+- The kill latch applies: point `--run-dir` at a latched run and
+  every proposal is vetoed (`KILL_LATCHED`).
+- What the caller does not tell it, it assumes the worst about — a
+  proposal with no thesis is vetoed, not approved.
+- Measured: a sensible long is approved whole, the same trade at 10x
+  is shrunk to the 2% position cap (0.020000 → 0.004000), and a
+  thesis-less trade is vetoed (`MISSING_THESIS`). See
+  `evidence/gate-demo.txt`.
+
 ## Judge-run rehearsal
 
 Rehearsed from a clean clone (see `runs/example/` for the trace).
 Re-measured 29 Nov 2026 from a fresh clone of the pushed repo
 (code commit `2480a35`): clone 1.3 s, 138 tests green in 4.6 s,
-first run 0.9 s — **~7 s from clone to first run**. All numbers below
-are measured, not claimed:
+first run 0.9 s — **~7 s from clone to first run**. v0.2.8 (163 tests)
+rehearsal runs from the new HEAD — see docs/SELF_REVIEW.md for the
+fresh numbers. All numbers below are measured, not claimed:
 
 - `python -m agent run --mock` — 420 ticks, 8 paper trades across
   BTC/USD + ETH/USD (3 wins / 5 losses), 3 hostile news items blocked,
@@ -202,15 +285,15 @@ are measured, not claimed:
 - `python -m agent backtest --seed 7` — 230 bars, 17 trades, 10 wins,
   58.8% win rate, ROI +0.16%, max drawdown 0.21%, profit factor 1.93.
   Same seed twice gives identical numbers.
-- `python -m unittest discover -s tests` — 138 tests, all green (~5 s).
+- `python -m unittest discover -s tests` — 163 tests, all green (~5 s).
 - `python -m agent run --mock --kill-test` — file-flag trip at tick
   350, run ends, restart refused until reset.
 - Kill latency (measured, not claimed): ≈18 ms trip → confirmed
   flat on the example run (0 positions open at the trip; the committed
   `runs/example` trace carries 17.701 ms — it varies run to run,
-  17–140 ms observed, because it is fsync-bound). Worst-case probe
-  with the maximum 3 open positions: ≈70 ms typical, worst observed
-  140 ms under load. Reproduce either number yourself:
+  17–162 ms observed, because it is fsync-bound). Worst-case probe
+  with the maximum 3 open positions: ≈66–70 ms typical, worst observed
+  162 ms under load (worst-of-5 161.838 ms, 29 Nov 2026). Reproduce either number yourself:
   `grep "Kill latency" runs/example/summary.md`, and
   `python -m agent kill-latency-probe` (worst of 5 trips on this
   machine; `scripts/measure_kill_latency.py` runs the same probe).
@@ -221,6 +304,12 @@ are measured, not claimed:
   measures ~1 ms, because fsync there is nearly free. (Earlier docs
   quoted 0.27 ms / 1.4 ms; those were measured before atomic writes
   and on tmpfs — corrected in v0.2.5, see docs/SELF_REVIEW.md.)
+- `python examples/external_agent.py` — 3 outside proposals through
+  the gate: approved whole, shrunk to the position cap, vetoed
+  without a thesis.
+- `python -m agent run --feed-live --run-id live-proof --cycles 12 --pace 5`
+  — real Binance prices (tick-1 BTC $59,623.08 vs $59,639.11 from an
+  independent curl a minute earlier), paper money, trace verified.
 - Total setup-to-first-run: ~6 seconds, far under 15 minutes.
 
 ---

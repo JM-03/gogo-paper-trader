@@ -2,6 +2,49 @@
 
 All notable changes to Gogo Paper Trader, newest first.
 
+## v0.2.8 — 29 Nov 2026 (the Usefulness round: live paper + risk gate + evidence)
+
+- The honest gap from the external re-verdict (4.55/5, SUBMIT AS-IS)
+  and the follow-up analysis: Usefulness (25%) was capped at ~3.5
+  because the job was paper trading on a simulated feed. This round
+  attacks exactly that, without touching the verified numbers.
+- **Live Paper mode** (`--feed-live`): real public prices from
+  Binance Vision 1m klines (keyless, stdlib `urllib` only) — still
+  paper money, same strategy, same 12 policy checks, same latched
+  kill switch. The one network use in the agent, opt-in only;
+  seeded and CSV runs still never touch the network. A failed poll
+  serves the last known price while fresh (< 120 s); past that the
+  feed raises and the run stops and flattens (fail-closed). Live
+  feeds are not replayable on crash restart (bars restart from the
+  next fresh poll; persisted positions survive). Measured 29 Nov:
+  12-tick proof run, tick-1 BTC $59,623.08 vs $59,639.11 from an
+  independent curl a minute earlier. An overnight live run started
+  the same evening (`runs/live-overnight`, 12 h budget).
+- **Risk Gate** (`python -m agent gate`, new `agent/gate.py`): the
+  same 12 policy checks as a standalone judge for outside
+  proposals. Approve (possibly shrunk to the caps), or veto with the
+  rule id. The gate never executes anything; the kill latch applies
+  via `--run-dir`; a proposal with no thesis is vetoed, not
+  approved. Demo: `python examples/external_agent.py` — sensible
+  long approved whole (0.002000), same trade at 10x shrunk to the
+  position cap (0.020000 → 0.004000), thesis-less trade vetoed.
+- **Kill with positions open, proven**: a seeded run killed at tick
+  152 with 2 positions open (BTC short, ETH long) — both closed,
+  ledger reconciled, confirmed flat, 34.286 ms
+  (`evidence/kill-mid-position.txt`).
+- **`evidence/` folder**: committed outputs a judge can check
+  without re-running anything — tests, traps, backtest, probe, gate
+  demo, live-price proof, kill-mid-position, long-run pointer.
+- **Runaway guard is now configurable** (`--max-run-seconds`,
+  default 1800 s unchanged): long live runs pass a larger budget
+  explicitly instead of tripping the guard at 30 min.
+- Kill-latency probe re-measured 29 Nov: worst-of-5 161.838 ms
+  (trips 65–162 ms); docs now quote 17–162 ms observed instead of
+  17–140 ms. Tests 138 → 163, all green.
+
+
+All notable changes to Gogo Paper Trader, newest first.
+
 ## v0.2.7 — 29 Nov 2026 (external judge #2's 4 fixes)
 
 - Second external judge (executed every command in a clean clone,

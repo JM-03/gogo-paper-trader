@@ -1,15 +1,20 @@
-"""Simulated market feed: deterministic, seeded, offline by design.
+"""Market feeds: seeded simulation, local CSV replay, live paper.
 
-The feed is a random walk with scripted regimes (trend / chop / crash)
-so a judge can reproduce any run byte-for-byte from the seed. No
-network, no real broker, no real prices: the instrument is simulated
-on purpose, and the README says so.
+SeededFeed is a deterministic random walk (the default: a judge can
+reproduce any run byte-for-byte from the seed, no network, no key).
+CsvFeed replays a local file of real historical prices, still fully
+offline. LiveFeed polls real public klines (Binance Vision, keyless)
+so the agent trades live prices — still paper money, still every
+policy check and the kill switch in force. Live is opt-in only
+(``--feed-live``): the default run never touches the network, and
+the seeded numbers in the README reproduce exactly.
 """
 
 from __future__ import annotations
 
 import math
 import random
+import time
 from dataclasses import dataclass, field
 
 
@@ -60,6 +65,10 @@ class SeededFeed:
     and returns the new tick; ``bars`` holds the completed bar history
     the strategy reads.
     """
+
+    # Crash-restart replay (U42) fast-forwards this feed tick by
+    # tick: safe here because the price path is deterministic.
+    replayable = True
 
     symbol: str = "BTC/USD"
     seed: int = 7
@@ -169,6 +178,9 @@ class CsvFeed:
     disk and the agent never leaves the machine.
     """
 
+    # Replayable like the seeded feed: rows are re-read from the file.
+    replayable = True
+
     symbol: str
     path: str | Path
     start_price: float = field(init=False)
@@ -255,6 +267,199 @@ class CsvFeed:
             bar=bar,
             regime="csv",
         )
+
+    def closes(self) -> list[float]:
+        """Close prices of completed bars, oldest first."""
+        return [bar.close for bar in self.bars]
+
+    def bar_dicts(self) -> list[dict[str, float]]:
+        """Bars as plain dicts for the indicator functions."""
+        return [
+            {
+                "ts": bar.ts,
+                "open": bar.open,
+                "high": bar.high,
+                "low": bar.low,
+                "close": bar.close,
+                "volume": bar.volume,
+            }
+            for bar in self.bars
+        ]
+
+
+BINANCE_VISION_KLINES = "https://data-api.binance.vision/api/v3/klines"
+
+
+def _default_kline_fetcher(pair: str) -> list[list]:
+    """Fetch the last two 1m klines for ``pair`` from Binance Vision.
+
+    Public endpoint, no key. ``urllib`` only — the agent stays
+    stdlib-only even in live mode. Returns raw kline rows; the caller
+    reads close from index 4 and close time (ms) from index 6.
+    """
+    import json
+    import urllib.request
+
+    url = f"{BINANCE_VISION_KLINES}?symbol={pair}&interval=1m&limit=2"
+    req = urllib.request.Request(
+        url, headers={"User-Agent": "gogo-paper-trader/0.2.8"}
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+class FeedError(Exception):
+    """Raised by LiveFeed.tick() when no fresh market data is available.
+
+    The run loop treats this as a fail-closed stop (kill switch),
+    never as a reason to guess a price.
+    """
+
+
+@dataclass
+class LiveFeed:
+    """Live paper feed: real public prices, still paper money.
+
+    Polls Binance Vision 1m klines (keyless) at most once per
+    ``poll_seconds``; between polls the last fetched price is served
+    with a growing ``age_seconds``. A failed poll serves the last
+    known price while it is still fresh; once it is older than
+    ``stale_after_seconds`` (default 120, the same limit the policy
+    engine enforces) the feed raises FeedError and the run stops —
+    the agent never trades on a price it cannot vouch for, and never
+    invents one.
+
+    Bars close every 10 ticks, exactly like the offline feeds, so
+    the strategy, indicators, broker and kill switch see the same
+    bar shape whichever feed is in use. ``fetcher`` is an injectable
+    ``pair -> kline rows`` callable (tests pass a stub; the default
+    hits the network). Live prices cannot be replayed after a crash:
+    ``replayable`` is False, so a resumed live run restarts its bars
+    from the next fresh poll while its persisted positions survive.
+    """
+
+    # Not replayable: the past cannot be re-fetched, and re-polling
+    # the live endpoint N times would return today's price N times.
+    replayable = False
+
+    symbol: str = "BTC/USD"
+    poll_seconds: float = 30.0
+    stale_after_seconds: float = 120.0
+    fetcher: object = None
+    start_price: float = 0.0
+    _price: float = field(default=0.0, init=False, repr=False)
+    _tick_no: int = field(default=0, init=False, repr=False)
+    bars: list[Bar] = field(default_factory=list, init=False)
+    _bar_open: float = field(default=0.0, init=False, repr=False)
+    _bar_high: float = field(default=0.0, init=False, repr=False)
+    _bar_low: float = field(default=0.0, init=False, repr=False)
+    _bar_volume: float = field(default=0.0, init=False, repr=False)
+    _last_poll_mono: float | None = field(default=None, init=False, repr=False)
+    _last_fetch_wall: float | None = field(default=None, init=False, repr=False)
+
+    @property
+    def pair(self) -> str:
+        """Binance pair for this symbol, e.g. BTC/USD -> BTCUSDT."""
+        return self.symbol.split("/")[0].upper() + "USDT"
+
+    def _fetch(self) -> tuple[float, float]:
+        """One poll: return (close price, volume) of the forming 1m kline.
+
+        Any transport failure (DNS, timeout, reset) becomes a
+        FeedError, never a raw socket exception: the run loop only
+        knows how to fail closed on FeedError, and a crash with open
+        positions and no kill trip would be worse than a trip.
+        """
+        fetch = self.fetcher or _default_kline_fetcher
+        try:
+            rows = fetch(self.pair)
+        except Exception as exc:  # noqa: BLE001 - any fetch failure is a feed failure
+            raise FeedError(
+                f"live feed {self.pair}: fetch failed: {exc}"
+            ) from None
+        if not rows:
+            raise FeedError(f"live feed {self.pair}: empty kline response")
+        row = rows[-1]
+        try:
+            price = float(row[4])
+            volume = float(row[5])
+        except (IndexError, TypeError, ValueError):
+            raise FeedError(
+                f"live feed {self.pair}: malformed kline row {row!r}"
+            ) from None
+        if price <= 0:
+            raise FeedError(
+                f"live feed {self.pair}: non-positive close {price}"
+            )
+        return price, volume
+
+    def tick(self) -> Tick:
+        """Advance one tick. Polls when due; serves the last known
+        price while fresh; raises FeedError when the data is too old
+        to vouch for (first tick with no price at all always raises
+        instead of inventing one)."""
+        now_mono = time.monotonic()
+        due = (
+            self._last_poll_mono is None
+            or now_mono - self._last_poll_mono >= self.poll_seconds
+        )
+        if due:
+            try:
+                price, volume = self._fetch()
+            except FeedError:
+                if self._price <= 0:
+                    raise
+                age = time.time() - (self._last_fetch_wall or 0.0)
+                if age > self.stale_after_seconds:
+                    raise
+                # Fresh enough to hold: serve the last known price
+                # with its real age, and let the policy engine veto
+                # new entries on staleness (check 2) if it grows.
+                return self._serve_cached(volume=1.0, age=age)
+            self._price = price
+            self._last_poll_mono = now_mono
+            self._last_fetch_wall = time.time()
+            if self.start_price == 0.0:
+                self.start_price = price
+                self._bar_open = price
+                self._bar_high = price
+                self._bar_low = price
+            return self._serve_fresh(price, volume, age=0.0)
+        age = time.time() - (self._last_fetch_wall or 0.0)
+        return self._serve_cached(volume=1.0, age=age)
+
+    def _serve_fresh(self, price: float, volume: float, age: float) -> Tick:
+        self._bar_high = max(self._bar_high, price)
+        self._bar_low = min(self._bar_low, price)
+        self._bar_volume += volume
+        self._tick_no += 1
+        bar = Bar(
+            ts=self._tick_no,
+            open=self._bar_open,
+            high=self._bar_high,
+            low=self._bar_low,
+            close=price,
+            volume=self._bar_volume,
+        )
+        if self._tick_no % 10 == 0:
+            self.bars.append(bar)
+            self._bar_open = price
+            self._bar_high = price
+            self._bar_low = price
+            self._bar_volume = 0.0
+        return Tick(
+            ts=self._tick_no,
+            symbol=self.symbol,
+            price=price,
+            volume=volume,
+            bar=bar,
+            regime="live",
+            age_seconds=age,
+        )
+
+    def _serve_cached(self, volume: float, age: float) -> Tick:
+        # Same bar bookkeeping as a fresh tick, at the last known price.
+        return self._serve_fresh(self._price, volume, age=age)
 
     def closes(self) -> list[float]:
         """Close prices of completed bars, oldest first."""

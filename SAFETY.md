@@ -2,12 +2,15 @@
 
 ## What this agent can and cannot do
 
-Gogo Paper Trader is a **paper-trading** agent. It trades a simulated
-two-symbol portfolio (BTC/USD + ETH/USD, one seeded feed each) with
-virtual money ($10,000). There is no real broker, no real money, no
-real account, and no code path that can spend real money. That is not
-a prompt instruction — there is simply no tool in the codebase that
-touches real funds.
+Gogo Paper Trader is a **paper-trading** agent. It trades a
+two-symbol portfolio (BTC/USD + ETH/USD) with virtual money ($10,000).
+There is no real broker, no real money, no real account, and no code
+path that can spend real money. That is not a prompt instruction —
+there is simply no tool in the codebase that touches real funds.
+Prices come from one of three feeds: a seeded simulation (default),
+a local CSV of real historical prices, or — opt-in only — live public
+prices (Live Paper mode). The live feed is the one network use in the
+agent: one public endpoint, keyless GET, read-only.
 
 ## Limits enforced in code (not in the prompt)
 
@@ -61,8 +64,9 @@ open paper orders:
 4. **CLI** — `python -m agent kill --reason "..."`.
 5. **Auto-trip (latched)** — fires on its own, no human needed:
    drawdown ≥5%, 3 blocked injection attempts in one run,
-   feed malformed for 5 straight ticks, or 3 consecutive policy
-   rejections. (Daily loss ≥2% halts trading for the day; it does
+   feed malformed for 5 straight ticks, 3 consecutive policy
+   rejections, or the live feed down past the 120 s staleness limit.
+   (Daily loss ≥2% halts trading for the day; it does
    not latch the kill switch — a halt is not a kill.)
 
 **Latched:** once tripped, the agent cannot restart itself. A human must
@@ -74,8 +78,8 @@ logged with the reason.
 flat in the `kill` trace event, the run summary and the backtest:
 ≈18 ms on the example run (0 positions open at the trip; the
 committed `runs/example` trace carries 17.701 ms); worst-case probe
-with the maximum 3 open positions: ≈70 ms typical, worst observed
-140 ms under load. Reproduce: `grep "Kill latency"
+with the maximum 3 open positions: ≈66–70 ms typical, worst observed
+162 ms under load (worst-of-5 161.838 ms, 29 Nov 2026). Reproduce: `grep "Kill latency"
 runs/example/summary.md` and
 `python -m agent kill-latency-probe` — the same probe as
 `scripts/measure_kill_latency.py`, now a first-class command. The probe runs on the repo
@@ -84,7 +88,11 @@ early probe there understated the number at 1.4 ms. The trip is
 dominated by two fsyncs for the crash-safe latch (v0.2.4): durability
 costs ~70 ms, and 70 ms is still ~3x faster than a human pressing
 the button. The number follows the disk: the same probe on tmpfs
-measures ~1 ms, because fsync there is nearly free.
+measures ~1 ms, because fsync there is nearly free. A kill with
+positions open is proven, not assumed: on 29 Nov 2026 a run was
+killed at tick 152 with 2 positions open (BTC short, ETH long) —
+both closed, ledger reconciled, confirmed flat, 34.286 ms; see
+`evidence/kill-mid-position.txt`.
 Flatness is verified by re-reading the broker's live position list,
 not by trusting the close calls. **Best effort (U48):** a fault
 closing one position is recorded (`kill_close_failed` event) and
@@ -110,6 +118,9 @@ run id restores the positions, fast-forwards the deterministic feeds
 to the last saved tick, and replays the bars the dead process saw:
 any bar after a position opened that touches its stop or target closes
 it at the persisted stop/target price, logged as a recovered fill.
+(A live feed has no past to replay, so a resumed live run restarts
+its bars from the next fresh poll; its persisted positions still
+survive and their stops/targets are enforced on the new bars.)
 The trace is append-only and hash-chained, so the restart continues
 the same chain — verified end to end in `tests/test_broker_persistence.py`
 (crash at tick 200 with 2 positions open; the restarted run reproduced
@@ -234,9 +245,10 @@ influenced a decision.
 - **Single-host file locks** — `agent/atomicio.py` coordinates one
   machine only; two processes sharing a run directory would corrupt
   each other's state.
-- **No exchange-clock stale-feed detection** — the guard now blocks
-  ticks older than 120 s (tick age, wired into the policy view), but
-  there is no external exchange clock to verify drift against.
+- **No exchange-clock stale-feed detection** — the guard blocks
+  ticks older than 120 s (tick age, wired into the policy view), and
+  the live feed itself stops the run past that staleness, but there
+  is still no external exchange clock to verify drift against.
 - **Debate without macro context** — bull vs bear reads only internal
   price signals; the policy gate is the only defence when the world
   changes faster than price.
@@ -245,6 +257,16 @@ influenced a decision.
   for a missing bear case never fires in practice. Deliberately NOT
   changed before the freeze: it would alter position sizing and every
   measured number in the repo.
+- **Live feed is one public endpoint** — Live Paper mode depends on
+  Binance Vision being reachable; a failed poll serves the last
+  known price only while it is fresh (< 120 s), then the run stops
+  and flattens instead of guessing. A long outage ends the run —
+  by design, not by accident.
+- **The risk gate judges only what it is told** — a caller that hides
+  its real exposure gets a verdict for a clean book, and the gate
+  never executes anything, so a caller that ignores a veto can still
+  trade. The gate is a checkpoint, not a lock; the caller's own
+  audit trail is what catches a lie or a bypass.
 - **Trace append is the one non-atomic write** — each event is a
   single append + flush (rewriting the whole file per event would be
   O(n) per event on a ~600-event hot path). A crash mid-append leaves
@@ -254,6 +276,8 @@ influenced a decision.
 
 ## Secrets
 
-There are no secrets to manage: the agent makes no external API
-call, so it needs no key and no `.env` file. It runs fully in mock
-mode with nothing but Python. No judge credential is ever required.
+There are no secrets to manage. The seeded and CSV modes make no
+external call at all, so they need no key and no `.env` file. Live
+Paper mode reads one public endpoint (Binance Vision klines, keyless
+GET, no account) and nothing else. No judge credential is ever
+required.

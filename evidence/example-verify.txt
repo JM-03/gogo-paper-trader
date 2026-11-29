@@ -1,0 +1,1 @@
+trace OK: 604 lines verified, chain intact (runs/example/trace.jsonl)

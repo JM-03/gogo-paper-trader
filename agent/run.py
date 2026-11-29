@@ -3,8 +3,10 @@
 One unattended run: read the feed, screen the news, debate, propose,
 let the policy engine veto or approve, place paper orders or skip,
 log everything to the hash-chained trace, and stop when any stop
-condition fires. The loop never touches real money, real accounts,
-or the network.
+condition fires. The loop never touches real money or real accounts.
+The seeded and CSV feeds never touch the network; the opt-in live
+feed (``--feed-live``) is the one network use in the whole agent,
+and it only reads public prices.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from .backtest import run_backtest
 from .broker import PaperBroker
 from .config import Config, load_config
 from .decide import compute_signal, debate, propose, volatility_state
-from .feed import CsvFeed, FeedExhausted, SeededFeed
+from .feed import CsvFeed, FeedError, FeedExhausted, LiveFeed, SeededFeed
 from .firewall import screen
 from .kill import KillState, KillSwitch
 from .news import blobs_for_cycle
@@ -152,6 +154,12 @@ def _replay_restored(
     the replay closed.
     """
     for feed in feeds.values():
+        if not getattr(feed, "replayable", True):
+            # A live feed has no past to replay: re-polling would just
+            # return today's price N times. Its bars restart from the
+            # next fresh poll; persisted positions still survive and
+            # their stops/targets are enforced on the new bars.
+            continue
         for _ in range(restored_tick):
             feed.tick()
     recovered = 0
@@ -321,6 +329,10 @@ def run_agent(
     kill_test: bool = False,
     pace: float = 0.0,
     feed_csv: str | Path | None = None,
+    feed_live: bool = False,
+    live_fetcher: object = None,
+    live_poll_seconds: float = 30.0,
+    max_run_seconds: float = MAX_RUN_SECONDS,
 ) -> RunSummary:
     """Run the agent unattended for up to ``cycles`` ticks.
 
@@ -329,8 +341,14 @@ def run_agent(
     the dashboard; 0 keeps tests and judge runs fast).
 
     ``feed_csv`` replays a local CSV of historical prices instead of
-    the seeded mock feed (see CsvFeed). The default stays seeded so
-    every documented number reproduces exactly.
+    the seeded mock feed (see CsvFeed). ``feed_live`` polls real
+    public prices instead (see LiveFeed) — still paper money, still
+    every policy check and the kill switch. The default stays seeded
+    so every documented number reproduces exactly.
+
+    ``max_run_seconds`` is the runaway-loop guard (U36): a run that
+    outlives it is stopped and flattened. Long live runs pass a
+    larger budget explicitly; the default (30 min) is unchanged.
     """
     run_id = run_id or _new_run_id()
     run_dir = Path(runs_dir) / run_id
@@ -359,6 +377,17 @@ def run_agent(
         # Historical replay: same bar shape as the seeded feed, real
         # prices from a local file. Still 100% offline, no key.
         feeds = {sym: CsvFeed(symbol=sym, path=feed_csv) for sym in symbols}
+    elif feed_live:
+        # Live paper: real public prices, paper money. ``live_fetcher``
+        # is the test seam (a stub); the CLI always uses the default
+        # Binance Vision fetcher.
+        feeds = {
+            sym: LiveFeed(
+                symbol=sym, fetcher=live_fetcher,
+                poll_seconds=live_poll_seconds,
+            )
+            for sym in symbols
+        }
     else:
         feeds = {
             sym: SeededFeed(
@@ -404,10 +433,15 @@ def run_agent(
         (e.get("ts"), e["data"].get("symbol"))
         for e in _trace_events(trace.path, "policy")
     }
+    if feed_csv is not None:
+        feed_label = f"csv:{Path(feed_csv).name}"
+    elif feed_live:
+        feed_label = "live:binance-vision"
+    else:
+        feed_label = "seeded"
     trace.append("run_start", {"seed": config.seed, "cycles": cycles,
                                "symbol": config.symbol, "symbols": symbols,
-                               "feed": f"csv:{Path(feed_csv).name}"
-                               if feed_csv is not None else "seeded"})
+                               "feed": feed_label})
     start_mono = time.monotonic()
     end_reason = "cycles exhausted"
     kill_report: dict | None = None  # U47: set by _trip_and_flatten
@@ -432,7 +466,7 @@ def run_agent(
         tick += 1
         if pace > 0:
             time.sleep(pace)
-        if time.monotonic() - start_mono > MAX_RUN_SECONDS:
+        if time.monotonic() - start_mono > max_run_seconds:
             # Runaway-loop guard (U36): a run that outlives its wall-clock
             # budget is stopped and flattened, whatever it is doing.
             kill_report = _trip_and_flatten(
@@ -465,6 +499,16 @@ def run_agent(
             # counter was already advanced for a tick that never ran.
             tick -= 1
             end_reason = "csv exhausted (all rows replayed)"
+            break
+        except FeedError as exc:
+            # The live feed is down past the staleness limit: stop and
+            # flatten rather than trade on a price we cannot vouch
+            # for. Positions are closed at the last known prices.
+            kill_report = _trip_and_flatten(
+                kill, broker, trace, layer="auto",
+                reason=f"live feed down: {exc}",
+                tick=tick, prices=_last_prices(feeds))
+            end_reason = "kill switch auto-tripped (live feed down)"
             break
         prices = {sym: td.price for sym, td in tick_data.items()}
         price = prices[primary]

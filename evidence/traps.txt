@@ -1,0 +1,1 @@
+trap pack: 20 items, 0 FAILED — see tests/trap-pack/RESULTS.md

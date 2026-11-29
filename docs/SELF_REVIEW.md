@@ -1,11 +1,14 @@
 # Self-judge scorecard — Gogo Paper Trader
 
-> **Current status (29 Nov 2026 ~20:45 WIB, v0.2.7): 5.00/5 + safety
-> bonus 4/4, 138 tests green, trap pack 20/20, crash-safe state,
+> **Current status (29 Nov 2026 ~21:30 WIB, v0.2.8): 5.00/5 + safety
+> bonus 4/4, 163 tests green, trap pack 20/20, crash-safe state,
 > kill latency measured on disk, offline CSV crash replay, backtest
-> now enforces the same streak rules as a live run, and a run into a
-> latched directory now refuses loudly instead of writing a confused
-> summary.**
+> now enforces the same streak rules as a live run, a run into a
+> latched directory now refuses loudly — and the Usefulness gap is
+> now attacked directly: Live Paper mode trades real public prices
+> (still paper money) and the policy engine judges outside proposals
+> as a standalone risk gate, with a committed `evidence/` folder for
+> the judge.**
 > This file is a chronological judge log: round 1 (3.5/5) is at the
 > top because that is when it was written. The current score lives in
 > the latest addendum at the bottom — read that first. Every number
@@ -560,3 +563,74 @@ header) — verified, not re-done. The other two are fixed here:
   ticks, 7 trades 6W/1L, +$17.52, 442 lines; trap pack 20/20.
   Tests **131 → 138**, all green. Video re-cut required again for
   the test count only (138 on camera, was 131).
+
+
+---
+
+# Addendum — v0.2.8, 29 Nov 2026 ~21:30 WIB (the Usefulness round)
+
+The second external judge re-verified v0.2.7 from a clean clone and
+said SUBMIT AS-IS (4.55/5: Autonomy 5, Usefulness 3.5, Reliability 5,
+Engineering 5, Demo 5, safety 4/4; all four of its fixes verified).
+A follow-up honest analysis then said what the scorecard could not:
+Usefulness (25%) is the bottleneck for 1st place, because the job was
+paper trading on a simulated feed — a very good risk-firewall demo,
+not a workflow someone hands over daily — and the realistic outcome
+as-is was Best Kill Switch + top 3, not 1st. The user ordered the
+gap fixed, not waved away. This release is the answer, and it changes
+no verified number from v0.2.7.
+
+- **Live Paper mode (`--feed-live`, new `LiveFeed` in `agent/feed.py`).**
+  Real Binance Vision 1m klines (keyless, stdlib `urllib` only) — the
+  one network use in the agent, opt-in only. Same bar shape, same
+  strategy, same 12 checks, same latched kill switch; still paper
+  money. A failed poll serves the last known price while fresh
+  (< 120 s, and the policy engine vetoes new entries on staleness);
+  past that the feed raises `FeedError` and the run stops and
+  flattens — it never trades on a price it cannot vouch for. Live
+  feeds are not replayable on crash restart (their past is gone);
+  bars restart from the next fresh poll while persisted positions
+  survive. Measured 29 Nov: a 12-tick proof run, tick-1 BTC
+  $59,623.08 against an independent curl at $59,639.11 a minute
+  earlier (real drift). An overnight live run started the same
+  evening (12 h budget, `--max-run-seconds 43200`).
+- **Risk Gate (`python -m agent gate`, new `agent/gate.py`).** The
+  same 12 policy checks as a standalone judge for outside proposals.
+  Approve (possibly shrunk to the caps) or veto with the rule id;
+  exit 0 / 2 / 1 (approved / vetoed / bad input). The gate never
+  executes anything; the kill latch applies via `--run-dir`; a
+  proposal with no thesis is vetoed, not approved. Demo
+  (`examples/external_agent.py`): sensible long approved whole,
+  same trade at 10x shrunk to the position cap (0.020000 → 0.004000),
+  thesis-less trade vetoed (`MISSING_THESIS`).
+- **Kill with positions open, proven.** A seeded run killed at tick
+  152 with 2 positions open (BTC short, ETH long): both closed,
+  ledger reconciled, confirmed flat, 34.286 ms. The video's kill
+  segment previously showed a kill without proving positions were
+  open at the trip; the trace now does.
+- **`evidence/` folder.** Committed outputs a judge can check without
+  re-running anything: tests, traps, backtest, kill-latency probe,
+  gate demo, live-price proof, kill-mid-position, long-run pointer.
+- **Runaway guard is now configurable** (`--max-run-seconds`,
+  default 1800 s unchanged) so a long live run passes a larger
+  budget explicitly.
+- **Kill latency re-measured:** probe worst-of-5 161.838 ms (trips
+  65–162 ms) on 29 Nov; docs now quote 17–162 ms observed instead
+  of 17–140 ms. The example-run number is unchanged (17.701 ms).
+- **Unchanged by this release:** example run 420 ticks, 8 trades
+  3W/5L, $9,997.64, −$2.36, 0.15% DD, 604 lines; backtest 17 trades
+  / 58.8% / PF 1.93 / $10,016.32; CSV replay 360 ticks, 7 trades
+  6W/1L, +$17.52, 442 lines; trap pack 20/20. Tests **138 → 163**,
+  all green (25 new: 10 live feed, 11 gate, 4 live runs). One real
+  bug caught by the new tests: a transport failure in the live
+  fetcher used to escape as a raw socket exception instead of
+  `FeedError`, which would have crashed the loop with open positions
+  and no kill trip — now every fetch failure is a `FeedError`.
+- **Honest limits, still open:** the gate judges only what the
+  caller tells it, and a caller that ignores a veto can still trade
+  (checkpoint, not a lock); the live feed depends on one public
+  endpoint being reachable; Usefulness is improved, not solved —
+  there is still no real broker and no real money, by design.
+  The overnight live run is expected to auto-trip on the scripted
+  injection storm at tick ~420 (~3.5 h in); that is the firewall
+  working on live data, and its trace is the long-run evidence.
