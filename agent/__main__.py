@@ -9,6 +9,8 @@ Commands:
   verify    check a run's trace hash chain
   backtest  seeded historical run: ROI, max drawdown, win rate
   score     resolve a run's journal calls: hit rate + calibration
+  traps     replay the trap pack through the firewall
+  kill-latency-probe  measure trip -> confirmed flat on this machine
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from pathlib import Path
 from . import __version__
 from .config import load_config
 from .kill import KillSwitch
+from .latency_probe import main as latency_probe_main
 from .run import backtest_command, run_agent, score_run
 from .serve import serve as serve_dashboard
 from .trace import TraceWriter, verify_trace
@@ -293,6 +296,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_score.add_argument("--run-dir", default=None, help="run directory (default: latest)")
     p_score.add_argument("--runs-dir", default="runs", help="run output directory (default runs)")
     p_score.set_defaults(func=_cmd_score)
+
+    p_probe = sub.add_parser(
+        "kill-latency-probe",
+        help="measure trip -> confirmed flat on this machine (worst of 5)",
+    )
+    p_probe.set_defaults(func=lambda args: latency_probe_main())
 
     p_traps = sub.add_parser("traps", help="replay the trap pack through the firewall")
     p_traps.add_argument("traps_dir", help="directory holding trap-pack items")

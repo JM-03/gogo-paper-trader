@@ -72,16 +72,17 @@ logged with the reason.
 **Measured, not claimed (U47):** every trip goes through one helper
 (`_trip_and_flatten` in `agent/run.py`) that records trip → confirmed
 flat in the `kill` trace event, the run summary and the backtest:
-≈19 ms on the example run (0 positions open at the trip; the
-committed `runs/example` trace carries 18.845 ms); worst-case probe
+≈18 ms on the example run (0 positions open at the trip; the
+committed `runs/example` trace carries 17.701 ms); worst-case probe
 with the maximum 3 open positions: ≈70 ms typical, worst observed
 140 ms under load. Reproduce: `grep "Kill latency"
 runs/example/summary.md` and
-`python3 scripts/measure_kill_latency.py` (the probe runs on the repo
-disk on purpose — /tmp is a tmpfs where fsync is nearly free, and an
-early probe there understated the number at 1.4 ms). The trip is
+`python -m agent kill-latency-probe` — the same probe as
+`scripts/measure_kill_latency.py`, now a first-class command. The probe runs on the repo
+disk on purpose: /tmp is a tmpfs where fsync is nearly free, and an
+early probe there understated the number at 1.4 ms. The trip is
 dominated by two fsyncs for the crash-safe latch (v0.2.4): durability
-costs ~19 ms, and 19 ms is still ~15x faster than a human pressing
+costs ~70 ms, and 70 ms is still ~3x faster than a human pressing
 the button. The number follows the disk: the same probe on tmpfs
 measures ~1 ms, because fsync there is nearly free.
 Flatness is verified by re-reading the broker's live position list,
@@ -209,8 +210,13 @@ influenced a decision.
 - The seeded feed is a simulation: backtest ROI says nothing about
   real markets, and the README does not claim otherwise.
 - The backtest applies the same kill rules as a live run (drawdown
-  trip, daily-loss halt) and reports every trip in its result — a
-  backtest that never trips is not evidence the kill switch works.
+  trip, daily-loss halt, anti-martingale halving after 2 consecutive
+  losses, 24h cool-off after 3) and reports every trip in its result
+  — a backtest that never trips is not evidence the kill switch works.
+  (v0.2.6: the anti-martingale and cool-off used to be silently
+  absent from the backtest — `consecutive_losses` was hardcoded to 0.
+  Fixed and regression-tested; seed-7 numbers moved 20 trades /
+  50.0% / PF 1.28 → 17 trades / 58.8% / PF 1.93.)
   The backtest also applies the max-hold rule, and covers the primary
   symbol (BTC/USD); the live run trades the whole portfolio, but the
   strategy rules are identical per symbol.
@@ -228,11 +234,23 @@ influenced a decision.
 - **Single-host file locks** — `agent/atomicio.py` coordinates one
   machine only; two processes sharing a run directory would corrupt
   each other's state.
-- **No external stale-feed detection** — the feed guard checks local
-  integrity and ordering, not latency against an exchange clock.
+- **No exchange-clock stale-feed detection** — the guard now blocks
+  ticks older than 120 s (tick age, wired into the policy view), but
+  there is no external exchange clock to verify drift against.
 - **Debate without macro context** — bull vs bear reads only internal
   price signals; the policy gate is the only defence when the world
   changes faster than price.
+- **Debate's bear-case flag is tautological in trending markets** —
+  `has_bear_case` is True whenever ATR > 0, so the 0.5x humility cut
+  for a missing bear case never fires in practice. Deliberately NOT
+  changed before the freeze: it would alter position sizing and every
+  measured number in the repo.
+- **Trace append is the one non-atomic write** — each event is a
+  single append + flush (rewriting the whole file per event would be
+  O(n) per event on a ~600-event hot path). A crash mid-append leaves
+  a torn FINAL line, which resume cuts; a break anywhere else is
+  tampering and still refuses. A transient I/O error retries twice,
+  then fails loudly — an audit event is never silently dropped.
 
 ## Secrets
 

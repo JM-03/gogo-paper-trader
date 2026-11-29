@@ -4,12 +4,21 @@ Every run writes ``runs/<run-id>/trace.jsonl``: one JSON object per
 event. Each line carries the sha256 of the previous line, so tampering
 with any line breaks verification at that line. ``verify`` recomputes
 the chain from scratch.
+
+The append is deliberately the one non-atomic write in the agent:
+rewriting the whole file per event (temp + fsync + replace) would be
+O(n) per event on a hot path that writes ~600 events a run. The
+trade-off is explicit: a crash mid-append leaves a torn FINAL line,
+which resume detects and cuts (see ``_torn_tail``) — a break anywhere
+else is tampering and still refuses. A transient I/O error retries
+twice, then fails loudly: an audit event is never silently dropped.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import time
 
 from .atomicio import atomic_write_text
 from pathlib import Path
@@ -62,9 +71,24 @@ class TraceWriter:
         }
         line_hash = _line_hash(self.prev_hash, payload)
         line = {**payload, "prev_hash": self.prev_hash, "hash": line_hash}
-        with self.path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(line, sort_keys=True) + "\n")
-            fh.flush()  # U49: shrink the crash window to the write itself
+        text = json.dumps(line, sort_keys=True) + "\n"
+        # Retry a transient I/O error (a sandbox once raised Errno 5
+        # on some appends) — then fail loudly. An audit event is never
+        # silently dropped, and a failed append must not masquerade as
+        # a written one: self.prev_hash only advances on success.
+        last_exc: OSError | None = None
+        for delay in (0.0, 0.05, 0.15):
+            if delay:
+                time.sleep(delay)
+            try:
+                with self.path.open("a", encoding="utf-8") as fh:
+                    fh.write(text)
+                    fh.flush()  # U49: shrink the crash window to the write itself
+                break
+            except OSError as exc:  # noqa: BLE001 - retry, then re-raise below
+                last_exc = exc
+        else:
+            raise last_exc  # type: ignore[misc]
         self.prev_hash = line_hash
         return line
 

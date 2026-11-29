@@ -148,14 +148,6 @@ class PaperBroker:
         raise ValueError(
             f"broker state {self.state_path} is corrupt, refusing to trade"
         )
-        self.cash = cash
-        self.positions = positions
-        self.fills = fills
-        self.closed = closed
-        self.fills_by_key = {
-            f.idempotency_key: f for f in fills if f.idempotency_key
-        }
-        self.restored_tick = last_tick
 
     def equity(self, price: float | dict[str, float]) -> float:
         """Mark-to-market equity at ``price`` (one price, or a map

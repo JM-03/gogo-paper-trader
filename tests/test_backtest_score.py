@@ -110,9 +110,39 @@ class TestBacktest(unittest.TestCase):
         self.assertLessEqual(result.win_rate, 1.0)
         self.assertGreaterEqual(result.max_drawdown_pct, 0.0)
 
+    def test_backtest_tracks_loss_streaks(self):
+        """v0.2.6 (judge fix #4): the backtest used to pass
+        consecutive_losses=0 and cool_off_until_tick=0, so the
+        anti-martingale (halve after 2 straight losses) and the
+        24h cool-off after 3 straight losses never fired — the
+        backtest overstated what the live agent would have done.
+        Seed 7 now locks the honest numbers: 17 trades (not 20),
+        10 wins, 58.8% win rate, PF 1.93, final equity $10,016.32."""
+        cfg = load_config()
+        result = run_backtest(cfg)
+        self.assertEqual(result.trades, 17)
+        self.assertEqual(result.wins, 10)
+        self.assertAlmostEqual(result.win_rate, 10 / 17, places=3)
+        self.assertAlmostEqual(result.profit_factor, 1.93, places=2)
+        self.assertAlmostEqual(result.final_equity, 10016.32, places=2)
+        self.assertAlmostEqual(result.roi_pct, 0.16, places=2)
+
+    def test_cool_off_off_restores_trade_count(self):
+        """With cool-off disabled (cool_off_losses=99) the seed-7
+        backtest opens 20 trades again — the 3 missing trades were
+        cut by the cool-off, not by chance. The halving still
+        applies, so ROI/PF still differ from the pre-fix numbers
+        (+0.05% / 1.28): the two rules are independently real."""
+        cfg = load_config()
+        result = run_backtest(replace(cfg, cool_off_losses=99))
+        self.assertEqual(result.trades, 20)
+        self.assertEqual(result.wins, 10)
+        self.assertAlmostEqual(result.profit_factor, 1.64, places=2)
+        self.assertAlmostEqual(result.final_equity, 10012.30, places=2)
+
     def test_backtest_applies_drawdown_kill(self):
         # U31: the backtest applies the same kill rules as a live run.
-        # Default seed-7 run peaks at ~0.32% drawdown, so a 0.1%
+        # Default seed-7 run peaks at ~0.21% drawdown, so a 0.1%
         # limit must trip; the default 5% limit must not.
         tripped = run_backtest(replace(load_config(), max_drawdown_pct=0.1),
                                total_bars=120)

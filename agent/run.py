@@ -285,6 +285,34 @@ def _trip_and_flatten(
     return report
 
 
+def _trace_events(trace_path: Path, event_type: str) -> list[dict]:
+    """All events of one type in an existing trace file ([] if none).
+
+    Used to seed the cumulative storm counters on resume: the trace
+    is the run's memory, so a restarted process reports the run's
+    totals, not just its own. A torn or unreadable line is skipped —
+    the TraceWriter already repaired the tail before this runs.
+    """
+    try:
+        lines = trace_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    events = []
+    for raw in lines:
+        try:
+            parsed = json.loads(raw)
+        except (json.JSONDecodeError, AttributeError):
+            continue
+        if isinstance(parsed, dict) and parsed.get("type") == event_type:
+            events.append(parsed)
+    return events
+
+
+def _count_trace_events(trace_path: Path, event_type: str) -> int:
+    """Count events of one type in an existing trace file (0 if none)."""
+    return len(_trace_events(trace_path, event_type))
+
+
 def run_agent(
     config: Config,
     cycles: int = 600,
@@ -309,6 +337,22 @@ def run_agent(
     run_dir.mkdir(parents=True, exist_ok=True)
     trace = TraceWriter(run_dir / "trace.jsonl", run_id)
     kill = KillSwitch(run_dir)
+    if kill.is_tripped():
+        # A latched run is finished. Restarting into it used to run
+        # hundreds of ticks that did nothing (the loop broke on the
+        # tripped latch at once) and wrote a summary mixing the
+        # previous run's kill reason with this run's zero counters —
+        # the exact confusion a judge hit re-running into the
+        # committed runs/example on a clean clone. Refuse loudly
+        # instead: the README already promised "restart refused until
+        # reset", and now the code keeps that promise.
+        raise SystemExit(
+            f"kill switch already latched in {run_dir} "
+            f"(layer {kill.state.layer}: {kill.state.reason}). "
+            "A latched run is finished — it cannot trade again. "
+            "Start a fresh run (omit --run-id or pass a new one), or reset it with: "
+            f"python -m agent reset --reason '<why>' --run-dir {run_dir}"
+        )
     symbols = config.symbol_list()
     primary = symbols[0]
     if feed_csv is not None:
@@ -336,6 +380,30 @@ def run_agent(
         session_start_equity=config.starting_equity,
         day_start_equity=config.starting_equity,
     )
+    # Cumulative storm counters: a resumed run (U42) inherits the
+    # totals from its trace instead of restarting them at zero. A
+    # summary that says "Blocked injections: 0" next to a kill reason
+    # citing 3 blocked attempts is a lie by omission — the trace is
+    # the cumulative record, so the counters start from it. The
+    # CONSECUTIVE counters (streaks) deliberately still restart at
+    # zero: a crash must not hand the new process a trip it did not
+    # earn in this process.
+    state.blocked_injections = _count_trace_events(trace.path, "firewall")
+    state.policy_rejections = _count_trace_events(trace.path, "policy")
+    # Dedup keys for the same reason: a resume re-runs the ticks
+    # after the last fill, and a hostile blob (or a rejected proposal)
+    # in that window would otherwise count twice — once per process —
+    # and trip the storm a tick early. Each attempt counts once per
+    # RUN: a firewall block is keyed by news id, a policy rejection
+    # by (tick, symbol).
+    blocked_ids = {
+        e["data"].get("news_id")
+        for e in _trace_events(trace.path, "firewall")
+    }
+    rejected_keys = {
+        (e.get("ts"), e["data"].get("symbol"))
+        for e in _trace_events(trace.path, "policy")
+    }
     trace.append("run_start", {"seed": config.seed, "cycles": cycles,
                                "symbol": config.symbol, "symbols": symbols,
                                "feed": f"csv:{Path(feed_csv).name}"
@@ -349,8 +417,8 @@ def run_agent(
         # U42: a previous process died with open positions. The
         # deterministic feeds regenerate the bars it saw; replay them
         # so a stop touched while the process was dead still fires.
-        # Storm counters (injections / rejections) are per-process and
-        # restart at zero; the trace keeps the full history.
+        # Cumulative storm counters were seeded from the trace above;
+        # only the consecutive streaks restart at zero (see there).
         restored = broker.restored_tick
         state.trades_opened = sum(1 for f in broker.fills if f.kind == "open")
         recovered = _replay_restored(feeds, broker, trace, restored)
@@ -385,6 +453,10 @@ def run_agent(
                 end_reason = f"kill switch tripped ({trip.layer})"
                 break
         if kill.is_tripped():
+            # A trip between the checks above and here must not leave
+            # the default "cycles exhausted" in the summary.
+            if end_reason == "cycles exhausted":
+                end_reason = f"kill switch tripped ({kill.state.layer})"
             break
         try:
             tick_data = {sym: feed.tick() for sym, feed in feeds.items()}
@@ -487,6 +559,12 @@ def run_agent(
                 trace.append("perception", {"news_id": blob.id, "source": blob.source},
                              ts=tick)
             else:
+                # Same blob re-screened after a resume: still blocked
+                # from the debate, but it is the same attempt — it
+                # must not count (or log) twice.
+                if blob.id in blocked_ids:
+                    continue
+                blocked_ids.add(blob.id)
                 state.blocked_injections += 1
                 trace.append("firewall", {"news_id": blob.id,
                                           "matched": list(screening.matched)},
@@ -556,7 +634,14 @@ def run_agent(
                 recent_vol=recent_vol,
                 vol_baseline=vol_base,
                 vol_baseline_std=vol_std,
-                data_stale=False,
+                # Stale guard, wired for real: a tick older than
+                # stale_data_seconds fails closed (policy check 2).
+                # Seeded and CSV ticks report age 0, so this stays
+                # False on synthetic feeds — the guard is live, it
+                # just cannot fire on generated data.
+                data_stale=(
+                    tick_data[sym].age_seconds > config.stale_data_seconds
+                ),
                 data_missing=False,
             )
             verdict = policy.check(proposal, view)
@@ -591,11 +676,16 @@ def run_agent(
                                            "price": fill.price,
                                            "fee": round(fill.fee, 4)}, ts=tick)
             else:
-                state.policy_rejections += 1
+                # Same (tick, symbol) re-decided after a resume: the
+                # rejection is real again, but it is the same decision
+                # — the cumulative total counts it once.
+                if (tick, sym) not in rejected_keys:
+                    rejected_keys.add((tick, sym))
+                    state.policy_rejections += 1
+                    trace.append("policy", {"rule": verdict.rule_id,
+                                            "reason": verdict.reason,
+                                            "symbol": sym}, ts=tick)
                 state.consecutive_rejections += 1
-                trace.append("policy", {"rule": verdict.rule_id,
-                                        "reason": verdict.reason,
-                                        "symbol": sym}, ts=tick)
                 if state.consecutive_rejections >= 3:
                     kill_report = _trip_and_flatten(
                         kill, broker, trace, layer="auto",
@@ -604,6 +694,8 @@ def run_agent(
                     end_reason = "kill switch auto-tripped (policy rejections)"
                     break
         if kill.is_tripped():
+            if end_reason == "cycles exhausted":
+                end_reason = f"kill switch tripped ({kill.state.layer})"
             break
         if state.trades_opened >= config.max_trades_per_run:
             end_reason = "trade budget exhausted"

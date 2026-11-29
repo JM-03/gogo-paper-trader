@@ -138,7 +138,7 @@ with `python -m agent traps traps/`.
 ## Known failure modes & production boundaries
 
 The brief scores honesty about unfixed failure modes above a
-confident README. These four are real, known, and not yet handled:
+confident README. These five are real, known, and not yet handled:
 
 - **No order-book or slippage model.** Simulated fills assume full
   liquidity at the tick price — no slippage, no partial fills, no
@@ -148,14 +148,21 @@ confident README. These four are real, known, and not yet handled:
   is built for one machine. It does not coordinate across containers
   or a distributed deployment; two processes sharing one run directory
   would corrupt each other's state.
-- **No external stale-feed detection.** The feed guard checks local
-  value integrity and ordering, but never verifies latency against an
-  exchange clock — a feed that silently stops updating with plausible
-  old prices is not caught by timestamp drift.
+- **No exchange-clock stale-feed detection.** The guard now blocks
+  ticks older than 120 s (tick age, wired into the policy view in
+  `run.py`/`backtest.py`), but there is no external exchange clock to
+  verify drift against — a feed that silently replays plausible old
+  prices with fresh timestamps is not caught.
 - **Debate without macro context.** The bull-vs-bear debate reads only
   internal price signals. It cannot see news sentiment or a sudden
   fundamental break; the policy gate (volatility, drawdown, rejection
   storm) is the only defence when the world changes faster than price.
+- **Debate's bear-case flag is tautological in trending markets.**
+  `has_bear_case` is True whenever ATR > 0, so the 0.5x humility cut
+  for a missing bear case never fires in practice — the debate still
+  names a real reversal risk in its note, and the other 11 policy
+  checks bind. Deliberately NOT changed before the freeze: it would
+  alter position sizing and every measured number in this README.
 
 ## Historical crash replay (offline)
 
@@ -188,21 +195,28 @@ clone to first run**. All numbers below are measured, not claimed:
   auto kill-switch trip on the third block; ~0.9 s at default pace,
   ~90 s at `--pace 0.2`. No key, no network.
 - `python -m agent verify runs/example` — hash chain intact (604 lines).
-- `python -m agent backtest --seed 7` — 230 bars, 20 trades, 10 wins,
-  50.0% win rate, ROI +0.05%, max drawdown 0.32%, profit factor 1.28.
+  Do NOT re-run into `runs/example`: its kill latch is tripped by
+  design (that is what the committed trace proves), and a run into a
+  latched directory now refuses loudly — start a fresh run-id
+  instead (omit `--run-id` or pass a new one).
+- `python -m agent backtest --seed 7` — 230 bars, 17 trades, 10 wins,
+  58.8% win rate, ROI +0.16%, max drawdown 0.21%, profit factor 1.93.
   Same seed twice gives identical numbers.
-- `python -m unittest discover -s tests` — 129 tests, all green (2.6 s).
+- `python -m unittest discover -s tests` — 138 tests, all green (~5 s).
 - `python -m agent run --mock --kill-test` — file-flag trip at tick
   350, run ends, restart refused until reset.
-- Kill latency (measured, not claimed): ≈19 ms trip → confirmed
+- Kill latency (measured, not claimed): ≈18 ms trip → confirmed
   flat on the example run (0 positions open at the trip; the committed
-  `runs/example` trace carries 18.845 ms). Worst-case probe with the
-  maximum 3 open positions: ≈70 ms typical, worst observed 140 ms
-  under load. Reproduce either number yourself:
+  `runs/example` trace carries 17.701 ms — it varies run to run,
+  17–140 ms observed, because it is fsync-bound). Worst-case probe
+  with the maximum 3 open positions: ≈70 ms typical, worst observed
+  140 ms under load. Reproduce either number yourself:
   `grep "Kill latency" runs/example/summary.md`, and
-  `python3 scripts/measure_kill_latency.py`. The trip is dominated by
+  `python -m agent kill-latency-probe` (worst of 5 trips on this
+  machine; `scripts/measure_kill_latency.py` runs the same probe).
+  The trip is dominated by
   two fsyncs for the crash-safe latch (v0.2.4) — durability, not
-  slowness: 19 ms is still ~15x faster than a human pressing the
+  slowness: 18 ms is still ~15x faster than a human pressing the
   button. The number follows the disk: the same probe on tmpfs
   measures ~1 ms, because fsync there is nearly free. (Earlier docs
   quoted 0.27 ms / 1.4 ms; those were measured before atomic writes

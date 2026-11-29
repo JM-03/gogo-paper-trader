@@ -71,6 +71,15 @@ def run_backtest(config: Config, total_bars: int = 200) -> BacktestResult:
     opened = 0
     wins = 0
     tick = 0
+    # Streak state, mirroring run.py exactly: a win resets the loss
+    # streak, a loss extends it, and 3 straight losses cool the
+    # agent off for 24h. The policy engine halves size after 2
+    # consecutive losses and rejects during cool-off — but only if
+    # these two numbers are real. Before this fix they were hardcoded
+    # to 0, so the backtest silently overstated what the live agent
+    # would have done.
+    consecutive_losses = 0
+    cool_off_until_tick = 0
     kill_trips: list[str] = []
     kill_latency_ms: float | None = None
     kill_confirmed_flat = True
@@ -82,6 +91,7 @@ def run_backtest(config: Config, total_bars: int = 200) -> BacktestResult:
         if len(bars) < LOOKBACK_BARS + embargo:
             continue
         price = tick_data.price
+        closed_before = len(broker.closed)
         broker.check_exits(tick_data.bar.high, tick_data.bar.low, tick)
         # U44: the same max-hold rule as a live run — a position that
         # outlives max_hold_bars closes at the current price, thesis
@@ -90,6 +100,19 @@ def run_backtest(config: Config, total_bars: int = 200) -> BacktestResult:
             bars_held = len(feed.bars) - pos.opened_tick // 10
             if bars_held > config.max_hold_bars:
                 broker.close_position(pos, price, tick, "hold-limit")
+        # Streak tracking (same rules as run.py): a hold-limit close
+        # is a time exit and does not feed the streak counters.
+        for trade in broker.closed[closed_before:]:
+            if trade.reason == "hold-limit":
+                continue
+            if trade.pnl > 0:
+                consecutive_losses = 0
+            else:
+                consecutive_losses += 1
+                if consecutive_losses >= config.cool_off_losses:
+                    cool_off_until_tick = (
+                        tick + config.cool_off_hours * 3600
+                    )
         equity = broker.equity(price)
         peak = max(peak, equity)
         drawdown = (peak - equity) / peak * 100.0 if peak > 0 else 0.0
@@ -130,16 +153,18 @@ def run_backtest(config: Config, total_bars: int = 200) -> BacktestResult:
             daily_pnl=0.0,
             session_pnl=0.0,
             trades_this_run=opened,
-            consecutive_losses=0,
+            consecutive_losses=consecutive_losses,
             last_loss_tick=0,
             current_tick=tick,
             kill_tripped=False,
             day_halted=False,
-            cool_off_until_tick=0,
+            cool_off_until_tick=cool_off_until_tick,
             recent_vol=0.0,
             vol_baseline=0.0,
             vol_baseline_std=0.0,
-            data_stale=False,
+            data_stale=(
+                tick_data.age_seconds > config.stale_data_seconds
+            ),
             data_missing=False,
         )
         verdict = policy.check(proposal, view)

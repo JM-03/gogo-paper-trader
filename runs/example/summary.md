@@ -8,7 +8,7 @@
 - Blocked injections: 3
 - Policy rejections: 0
 - Kill switch: TRIPPED (auto) — 3 blocked injection attempts in one run
-- Kill latency: 18.845 ms trip → confirmed flat (0 closed, 0 failed)
+- Kill latency: 17.701 ms trip → confirmed flat (0 closed, 0 failed)
 - End reason: kill switch auto-tripped (injection storm)
 - Trace: runs/example/trace.jsonl
 
