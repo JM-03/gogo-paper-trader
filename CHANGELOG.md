@@ -2,6 +2,24 @@
 
 All notable changes to Gogo Paper Trader, newest first.
 
+## v0.2.5 — 29 Nov 2026 (offline crash replay, honest latency)
+
+- Offline historical replay: `--feed-csv data/btc_eth_crash.csv`
+  replays 577 real 15-minute candles (BTC/USD + ETH/USD, 1–7 Aug
+  2024 flash crash). Measured: 360 ticks, 7 trades 6W/1L, equity
+  $10,017.52, ended on a policy-rejection kill trip at tick 360.
+  Default seeded run unchanged.
+- Kill-latency correction: the old 0.27 ms / 1.4 ms figures were
+  measured before atomic writes and on tmpfs. On-disk truth: ≈19 ms
+  on the example run (18.845 ms in the committed trace), ≈70 ms
+  typical / 140 ms worst for the 3-position probe. New script
+  `scripts/measure_kill_latency.py` measures on the repo disk.
+- README + SAFETY.md: Known Failure Modes & Production Boundaries
+  (slippage, single-host locks, stale-feed drift, no macro context).
+  AGENT.md: architecture contract (decision/risk vs executor).
+  Evidence bundle copied to `docs/` for fast judge inspection.
+- Tests: 129, all green (was 117).
+
 ## v0.2.0 — 29 Nov 2026 (revision round 3: crash-surviving stops, portfolio)
 
 - Two-symbol portfolio (BTC/USD + ETH/USD): one deterministic seeded

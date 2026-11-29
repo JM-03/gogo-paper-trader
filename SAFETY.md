@@ -82,7 +82,8 @@ disk on purpose — /tmp is a tmpfs where fsync is nearly free, and an
 early probe there understated the number at 1.4 ms). The trip is
 dominated by two fsyncs for the crash-safe latch (v0.2.4): durability
 costs ~19 ms, and 19 ms is still ~15x faster than a human pressing
-the button.
+the button. The number follows the disk: the same probe on tmpfs
+measures ~1 ms, because fsync there is nearly free.
 Flatness is verified by re-reading the broker's live position list,
 not by trusting the close calls. **Best effort (U48):** a fault
 closing one position is recorded (`kill_close_failed` event) and

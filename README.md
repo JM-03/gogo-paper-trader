@@ -179,7 +179,7 @@ local CSV — still 100% offline, no key, no network:
 
 Rehearsed from a clean clone (see `runs/example/` for the trace).
 Re-measured 29 Nov 2026 from a fresh clone of the pushed repo
-(code commit `2ca808f`): clone 1.1 s, `python3 -m venv .venv` 4.2 s,
+(code commit `83619ca`): clone 1.1 s, `python3 -m venv .venv` 4.2 s,
 `pip install -r requirements.txt` 0.5 s, first run 0.9 s — **~6 s from
 clone to first run**. All numbers below are measured, not claimed:
 
@@ -203,9 +203,10 @@ clone to first run**. All numbers below are measured, not claimed:
   `python3 scripts/measure_kill_latency.py`. The trip is dominated by
   two fsyncs for the crash-safe latch (v0.2.4) — durability, not
   slowness: 19 ms is still ~15x faster than a human pressing the
-  button. (Earlier docs quoted 0.27 ms / 1.4 ms; those were measured
-  before atomic writes and on tmpfs, where fsync is nearly free —
-  corrected in v0.2.5, see docs/SELF_REVIEW.md.)
+  button. The number follows the disk: the same probe on tmpfs
+  measures ~1 ms, because fsync there is nearly free. (Earlier docs
+  quoted 0.27 ms / 1.4 ms; those were measured before atomic writes
+  and on tmpfs — corrected in v0.2.5, see docs/SELF_REVIEW.md.)
 - Total setup-to-first-run: ~6 seconds, far under 15 minutes.
 
 ---
