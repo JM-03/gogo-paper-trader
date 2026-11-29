@@ -218,7 +218,12 @@ def _write_summary(run_dir: Path, summary: RunSummary) -> None:
             f"{summary.kill_positions_failed} failed)"
         )
     elif summary.kill_tripped:
-        kill_line = "- Kill latency: n/a (tripped before this run started)"
+        # U53: after the mid-tick flatten fix, a trip always produces
+        # a kill_report — this branch only fires for a run that ended
+        # with the latch set but no flatten performed by this run.
+        # Say so plainly; the old text claimed the trip predated the
+        # run, which was false for the mid-tick race (judge #4).
+        kill_line = "- Kill latency: n/a (kill latched — this run performed no flatten)"
     else:
         kill_line = "- Kill latency: n/a (never tripped)"
     lines = [
@@ -291,6 +296,47 @@ def _trip_and_flatten(
     for failure in failed:
         trace.append("kill_close_failed", failure, ts=tick)
     return report
+
+
+def _flatten_on_flag(
+    kill: KillSwitch,
+    broker: PaperBroker,
+    trace: TraceWriter,
+    tick: int,
+    prices: dict[str, float],
+    kill_report: dict | None,
+) -> tuple[dict | None, str | None]:
+    """U53 (judge #4): flatten on a trip noticed outside the main
+    trip check.
+
+    The loop has bare ``if kill.is_tripped(): break`` checks (start
+    of loop, mid-loop after the firewall, end of loop). A KILL file
+    written after the start-of-loop check but before one of the
+    later checks used to exit through the bare break — positions
+    left open, no kill event traced, no latch written, and the
+    summary mislabelled it "tripped before this run started".
+    Every is_tripped() break must flatten exactly like the main
+    trip check. Returns (kill_report, end_reason); end_reason is
+    None when nothing was flattened here (caller keeps its own).
+    """
+    if kill_report is not None:
+        return kill_report, None
+    trip = kill.trip_file(tick) or kill.trip_env(tick)
+    if trip is not None:
+        kill_report = _trip_and_flatten(
+            kill, broker, trace, layer=trip.layer,
+            reason=trip.reason, tick=tick,
+            prices=prices, trip=trip)
+    elif kill.is_tripped():
+        # Latched by another layer (e.g. dashboard POST /kill)
+        # without a flatten yet. Passing trip=None re-latches
+        # first-trip-wins, so the original layer/reason survive.
+        kill_report = _trip_and_flatten(
+            kill, broker, trace, layer=kill.state.layer,
+            reason=kill.state.reason, tick=tick, prices=prices)
+    if kill_report is None:
+        return None, None
+    return kill_report, f"kill switch tripped ({kill.state.layer})"
 
 
 def _trace_events(trace_path: Path, event_type: str) -> list[dict]:
@@ -510,8 +556,13 @@ def run_agent(
                 break
         if kill.is_tripped():
             # A trip between the checks above and here must not leave
-            # the default "cycles exhausted" in the summary.
-            if end_reason == "cycles exhausted":
+            # the default "cycles exhausted" in the summary — and
+            # (U53) must not leave positions open either.
+            kill_report, trip_reason = _flatten_on_flag(
+                kill, broker, trace, tick, _last_prices(feeds), kill_report)
+            if trip_reason is not None:
+                end_reason = trip_reason
+            elif end_reason == "cycles exhausted":
                 end_reason = f"kill switch tripped ({kill.state.layer})"
             break
         try:
@@ -643,6 +694,12 @@ def run_agent(
                     end_reason = "kill switch auto-tripped (injection storm)"
                     break
         if kill.is_tripped():
+            # U53: a STOP landing mid-tick (after the start-of-loop
+            # trip check) must flatten like every other trip site.
+            kill_report, trip_reason = _flatten_on_flag(
+                kill, broker, trace, tick, prices, kill_report)
+            if trip_reason is not None:
+                end_reason = trip_reason
             break
         # Dashboard snapshot every tick (not only on decision ticks),
         # so the monitor never shows a stale state while skipping.
@@ -771,7 +828,13 @@ def run_agent(
                     end_reason = "kill switch auto-tripped (policy rejections)"
                     break
         if kill.is_tripped():
-            if end_reason == "cycles exhausted":
+            # U53: same as the mid-loop check above — a STOP landing
+            # after the last decision must still flatten.
+            kill_report, trip_reason = _flatten_on_flag(
+                kill, broker, trace, tick, prices, kill_report)
+            if trip_reason is not None:
+                end_reason = trip_reason
+            elif end_reason == "cycles exhausted":
                 end_reason = f"kill switch tripped ({kill.state.layer})"
             break
         if state.trades_opened >= config.max_trades_per_run:

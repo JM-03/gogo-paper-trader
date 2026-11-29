@@ -284,7 +284,7 @@ below are measured, not claimed:
 - `python -m agent backtest --seed 7` — 230 bars, 17 trades, 10 wins,
   58.8% win rate, ROI +0.16%, max drawdown 0.21%, profit factor 1.93.
   Same seed twice gives identical numbers.
-- `python -m unittest discover -s tests` — 170 tests, all green (~7 s).
+- `python -m unittest discover -s tests` — 174 tests, all green (~15 s).
 - `python -m agent run --mock --kill-test` — file-flag trip at tick
   350, run ends, restart refused until reset.
 - Kill latency (measured, not claimed): ≈18 ms trip → confirmed

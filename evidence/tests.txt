@@ -1,7 +1,7 @@
 ..........................................................................gate: bad input: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
-................................................................................................
+....................................................................................................
 ----------------------------------------------------------------------
-Ran 170 tests in 7.107s
+Ran 174 tests in 14.605s
 
 OK
 {
@@ -18,5 +18,5 @@ gate: APPROVED (APPROVED) — all checks passed size=0.002000
   "size": 0.0
 }
 gate: VETOED (MISSING_THESIS) — thesis or invalidation missing
-kill switch reset for /tmp/tmpdze8v4mc (reason: demo done)
-demo run run-20261129-222547: cycles exhausted
+kill switch reset for /tmp/tmp6_3gw5u6 (reason: demo done)
+demo run run-20261130-002915: cycles exhausted

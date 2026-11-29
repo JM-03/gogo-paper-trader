@@ -1,16 +1,17 @@
 # Self-judge scorecard — Gogo Paper Trader
 
-> **Current status (29 Nov 2026 ~22:30 WIB, v0.2.9): 5.00/5 + safety
-> bonus 4/4, 170 tests green, trap pack 20/20, crash-safe state,
-> kill latency measured on disk, offline CSV crash replay, backtest
-> now enforces the same streak rules as a live run, a run into a
-> latched directory now refuses loudly — and the Usefulness gap is
-> now attacked directly: Live Paper mode trades real public prices
-> (still paper money) and the policy engine judges outside proposals
-> as a standalone risk gate, with a committed `evidence/` folder for
-> the judge. The kill switch now wins the race at the executor:
-> zero orders open after STOP, and STOP is noticed within ~1 s
-> even in live mode (U52).**
+> **Current status (30 Nov 2026 ~00:50 WIB, v0.2.10): 4.55/5
+> (judge #4) + safety bonus 4/4, 174 tests green, trap pack 20/20,
+> crash-safe state, kill latency measured on disk, offline CSV crash
+> replay, backtest now enforces the same streak rules as a live run,
+> a run into a latched directory now refuses loudly — and the
+> Usefulness gap is now attacked directly: Live Paper mode trades
+> real public prices (still paper money) and the policy engine judges
+> outside proposals as a standalone risk gate, with a committed
+> `evidence/` folder for the judge. The kill switch now wins the race
+> at the executor (U52: zero orders open after STOP) AND at every
+> is_tripped() check in the loop (U53: a STOP landing mid-tick
+> flattens instead of exiting with positions open).**
 > This file is a chronological judge log: round 1 (3.5/5) is at the
 > top because that is when it was written. The current score lives in
 > the latest addendum at the bottom — read that first. Every number
@@ -694,3 +695,55 @@ always win", not on "does it usually win".
   check. The overnight live run 2 is still going; run 1's feed-down
   auto-trip (23.725 ms, $10,000 intact) is recorded in
   `evidence/long-run.md`.
+
+## Addendum — v0.2.10 (30 Nov 2026 ~00:50 WIB, U53 — judge #4's find)
+
+Judge #4 was jink judging its own build from a fresh clone
+(`gogo-judge4`, HEAD 9b07c84) at Elgi's order ("kirim ke elo aja,
+kek mana respon loo coba") — verdict 4.55/5, FIX FIRST. Every
+headline number reproduced (170 tests, backtest 17/58.8%/1.93,
+example $9,997.64/604 lines, gate exit codes 0/0/2/1, live tick
+BTC 60123.63 vs independent curl 60129.43, kill-mid-position
+35.304 ms flat, video kill frames continuous tick 158 → 163).
+But the attack found one real MAJOR defect the three external
+judges missed:
+
+- **The race.** The loop had three bare `if kill.is_tripped():
+  break` checks (start of loop, mid-loop after the firewall, end
+  of loop). A KILL file written after the start-of-loop trip check
+  but before a later check exited through the bare break: positions
+  left open, no kill event traced, no latch written, summary
+  mislabelled "tripped before this run started". Reproduced 1/2
+  (judge4-midpos2: tick 150, 2 positions still open,
+  `kill_confirmed_flat: False`, restart refused with an empty
+  layer "(layer : )"; the second attempt flattened fine at
+  35.304 ms). The window is most of a tick's processing time —
+  and it is exactly the window a human operator hits: they press
+  STOP when they SEE positions open on the dashboard, i.e.
+  mid-tick.
+- **The fix.** New `_flatten_on_flag` helper (`agent/run.py`):
+  all three bare-break sites now route through `_trip_and_flatten`,
+  exactly like the other seven trip sites. A latch set by another
+  layer (dashboard POST /kill) without a flatten yet is flattened
+  too; a second call after a flatten is a no-op. The summary label
+  for a tripped-but-unmeasured kill now says plainly "this run
+  performed no flatten".
+- **Tests: 4 new, suite 170 → 174, all green**
+  (`tests/test_u53_midtick_kill.py`): helper unit tests (flatten
+  on file flag, no-op on second call, honest summary label) plus
+  an end-to-end test — KILL written the moment 2 positions open
+  exits flat. Post-fix reproductions of the judge's exact
+  procedure: 39.786 ms and 38.801 ms, 2 closed, 0 failed, 0 open.
+- **No verified number moved.** Example $9,997.64 / 604 lines,
+  backtest 17/58.8%/1.93, CSV +$17.52/442 lines, traps 20/0,
+  gate identical, probe worst 98.149 ms. Evidence regenerated.
+- **Docs staleness fixed (judge #4 minor #2):**
+  `docs/EVIDENCE_BUNDLE.md` is a v0.2.5 snapshot whose "Network /
+  secrets: NONE FOUND" row became false when LiveFeed added
+  `urllib` (v0.2.8); it now carries a snapshot header and the
+  corrected row. Backtest/tests rows in it are true for that
+  commit, now labelled as such.
+- **Honest staleness, by Elgi's decision (30 Nov 00:24 WIB):**
+  video cut #6 shows "Ran 170 tests" while the suite is 174 —
+  re-cut deferred, code + test only. Full verdict:
+  `hidden_files/JUDGE4_VERDICT.md` (goal workspace, not in repo).

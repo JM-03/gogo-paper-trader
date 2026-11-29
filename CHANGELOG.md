@@ -2,6 +2,48 @@
 
 All notable changes to Gogo Paper Trader, newest first.
 
+## v0.2.10 — 30 Nov 2026 (U53: a STOP landing mid-tick must flatten)
+
+- Judge #4 (jink judging its own build from a fresh clone, at Elgi's
+  order) found a real race the three external judges missed: a KILL
+  file written after the start-of-loop trip check but before a later
+  `if kill.is_tripped(): break` exited the run WITHOUT flattening —
+  positions left open, no kill event traced, no latch written, and
+  the summary mislabelled it "tripped before this run started".
+  Reproduced 1/2 before the fix (run judge4-midpos2: tick 150, 2
+  positions still open, `kill_confirmed_flat: False`, restart refused
+  with an empty layer).
+- **One measured flatten path for every trip detection** (new
+  `_flatten_on_flag` in `agent/run.py`): all three bare-break kill
+  checks (start of loop, mid-loop after the firewall, end of loop)
+  now route through `_trip_and_flatten`, exactly like the other seven
+  trip sites. A latch set by another layer (e.g. dashboard POST
+  /kill) without a flatten yet is flattened too; a second call after
+  a flatten is a no-op (no duplicate kill event).
+- **Honest summary label:** `kill_latency_ms is None` with the kill
+  tripped no longer claims "tripped before this run started" — it
+  now says the run performed no flatten. After this fix that branch
+  only fires for a run that ended with the latch set but no flatten
+  performed by the run.
+- **Tests: 4 new, suite 170 → 174, all green**
+  (`tests/test_u53_midtick_kill.py`): the helper flattens on a file
+  flag with positions open (kill event, latch, confirmed flat);
+  a second call adds no kill event; the summary label no longer
+  claims a pre-run trip; end-to-end, KILL written the moment 2
+  positions open exits flat (reproduced twice post-fix: 39.786 ms
+  and 38.801 ms, 2 closed, 0 failed).
+- **No verified number moved.** Fresh example run reproduces
+  exactly ($9,997.64, −$2.36, 604 lines verified); backtest 17 /
+  58.8% / PF 1.93 / $10,016.32; CSV crash replay +$17.52, 442
+  lines; trap pack 20 items, 0 FAILED; gate demo approve / shrink /
+  veto unchanged; kill-latency probe worst-of-5 98.149 ms, inside
+  the documented 17–162 ms range. Evidence files regenerated.
+- **Known staleness, by Elgi's decision (30 Nov 00:24 WIB):** the
+  demo video (cut #6, n938uaAq7QE) shows "Ran 170 tests" on camera
+  while the suite is now 174 — video re-cut deferred, code + test
+  only. The video's other numbers (backtest, kill frames, live +
+  gate narration) are unaffected.
+
 ## v0.2.9 — 29 Nov 2026 (U52: STOP wins the race)
 
 - The sweep-11 rival watch found two real gaps in the kill switch,
