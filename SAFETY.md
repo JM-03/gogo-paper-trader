@@ -10,7 +10,8 @@ there is simply no tool in the codebase that touches real funds.
 Prices come from one of three feeds: a seeded simulation (default),
 a local CSV of real historical prices, or — opt-in only — live public
 prices (Live Paper mode). The live feed is the one network use in the
-agent: one public endpoint, keyless GET, read-only.
+agent: two public endpoints (primary + fallback), keyless GET,
+read-only.
 
 ## Limits enforced in code (not in the prompt)
 
@@ -257,11 +258,13 @@ influenced a decision.
   for a missing bear case never fires in practice. Deliberately NOT
   changed before the freeze: it would alter position sizing and every
   measured number in the repo.
-- **Live feed is one public endpoint** — Live Paper mode depends on
-  Binance Vision being reachable; a failed poll serves the last
-  known price only while it is fresh (< 120 s), then the run stops
-  and flattens instead of guessing. A long outage ends the run —
-  by design, not by accident.
+- **Live feed is two public endpoints with automatic failover** —
+  Live Paper mode polls Binance Vision first and falls back to
+  Coinbase Exchange 1m candles when Vision is down or malformed
+  (U56); each tick records which venue served it. A failed poll on
+  BOTH venues serves the last known price only while it is fresh
+  (< 120 s), then the run stops and flattens instead of guessing.
+  A long outage on both ends the run — by design, not by accident.
 - **The risk gate judges only what it is told** — a caller that hides
   its real exposure gets a verdict for a clean book, and the gate
   never executes anything, so a caller that ignores a veto can still
@@ -278,6 +281,7 @@ influenced a decision.
 
 There are no secrets to manage. The seeded and CSV modes make no
 external call at all, so they need no key and no `.env` file. Live
-Paper mode reads one public endpoint (Binance Vision klines, keyless
-GET, no account) and nothing else. No judge credential is ever
+Paper mode reads public endpoints (Binance Vision klines first,
+Coinbase candles as fallback, keyless GET, no account) and nothing
+else. No judge credential is ever
 required.

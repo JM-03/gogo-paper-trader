@@ -37,6 +37,12 @@ class _RisingFetcher:
         return [row]
 
 
+def _failing_fetcher(pair: str) -> list[list]:
+    """Fallback stub for tests that want every venue to fail (U56:
+    without it the default live Coinbase fallback would answer)."""
+    raise ConnectionError("all venues down")
+
+
 class TestLiveFeed(unittest.TestCase):
     def test_pair_mapping(self):
         self.assertEqual(LiveFeed(symbol="BTC/USD").pair, "BTCUSDT")
@@ -84,7 +90,8 @@ class TestLiveFeed(unittest.TestCase):
                 return [_row(50000.0)]
             raise ConnectionError("network down")
 
-        feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0, fetcher=flaky)
+        feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0, fetcher=flaky,
+                        fallback_fetcher=_failing_fetcher)
         self.assertEqual(feed.tick().price, 50000.0)
         # Second poll fails, but the cached price is seconds old:
         # served, not invented, and its age is honest.
@@ -96,7 +103,8 @@ class TestLiveFeed(unittest.TestCase):
         def failing(pair: str) -> list[list]:
             raise ConnectionError("network down")
 
-        feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0, fetcher=failing)
+        feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0, fetcher=failing,
+                        fallback_fetcher=_failing_fetcher)
         with self.assertRaises(FeedError):
             feed.tick()
 
@@ -108,7 +116,8 @@ class TestLiveFeed(unittest.TestCase):
             raise ConnectionError("network down")
 
         flaky.calls = 0  # type: ignore[attr-defined]
-        feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0, fetcher=flaky)
+        feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0, fetcher=flaky,
+                        fallback_fetcher=_failing_fetcher)
         self.assertEqual(feed.tick().price, 50000.0)
         # Pretend the last good fetch was 200 s ago: the cached price
         # is too old to vouch for, so the feed refuses to serve it.
@@ -120,7 +129,8 @@ class TestLiveFeed(unittest.TestCase):
         for bad in ([], [[]], [[0, "1", "1", "1", "not-a-price", "1", 0]],
                     [[0, "1", "1", "1", "-5", "1", 0]]):
             feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0,
-                            fetcher=lambda pair, rows=bad: rows)
+                            fetcher=lambda pair, rows=bad: rows,
+                            fallback_fetcher=_failing_fetcher)
             with self.assertRaises(FeedError, msg=f"rows={bad!r}"):
                 feed.tick()
 
@@ -132,9 +142,77 @@ class TestLiveFeed(unittest.TestCase):
                     [{"code": -1003, "msg": "banned"}],
                     [[0, "1", "1", "1", "1", "1", 0], {"code": -1003}]):
             feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0,
-                            fetcher=lambda pair, rows=bad: rows)
+                            fetcher=lambda pair, rows=bad: rows,
+                            fallback_fetcher=_failing_fetcher)
             with self.assertRaises(FeedError, msg=f"rows={bad!r}"):
                 feed.tick()
+
+    def test_fallback_serves_when_primary_fails(self):
+        """U56: Vision down -> Coinbase serves the tick, source recorded."""
+        def failing(pair: str) -> list[list]:
+            raise ConnectionError("vision down")
+
+        def coinbase(pair: str) -> list[list]:
+            # Newest first: [time, low, high, open, close, volume]
+            return [[1795980720, 60271.0, 60307.0, 60300.0, 60298.38, 0.15],
+                    [1795980660, 60271.0, 60307.0, 60300.0, 60290.0, 0.2]]
+
+        feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0,
+                        fetcher=failing, fallback_fetcher=coinbase)
+        tick = feed.tick()
+        self.assertEqual(tick.price, 60298.38)
+        self.assertEqual(tick.source, "coinbase")
+        self.assertEqual(feed.fallback_uses, 1)
+
+    def test_fallback_serves_when_primary_malformed(self):
+        """U56: Vision returns a dict payload -> Coinbase serves instead."""
+        feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0,
+                        fetcher=lambda pair: {"code": -1003},
+                        fallback_fetcher=lambda pair: [
+                            [1795980720, 1.0, 2.0, 1.5, 50000.0, 1.0]])
+        tick = feed.tick()
+        self.assertEqual(tick.price, 50000.0)
+        self.assertEqual(tick.source, "coinbase")
+
+    def test_both_venues_down_raises(self):
+        """U56: primary AND fallback down -> FeedError, never a raw error."""
+        feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0,
+                        fetcher=lambda pair: (_ for _ in ()).throw(
+                            ConnectionError("vision down")),
+                        fallback_fetcher=lambda pair: (_ for _ in ()).throw(
+                            ConnectionError("coinbase down")))
+        with self.assertRaises(FeedError):
+            feed.tick()
+
+    def test_both_venues_malformed_raises(self):
+        """U56: malformed on both venues -> FeedError (F2 still holds)."""
+        feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0,
+                        fetcher=lambda pair: {"code": -1003},
+                        fallback_fetcher=lambda pair: [{"code": -1003}])
+        with self.assertRaises(FeedError):
+            feed.tick()
+
+    def test_primary_recovers_after_fallback(self):
+        """U56: a recovered primary is used again on the next poll."""
+        calls = {"n": 0}
+
+        def flaky(pair: str) -> list[list]:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise ConnectionError("vision down once")
+            return [_row(51000.0)]
+
+        def coinbase(pair: str) -> list[list]:
+            return [[1795980720, 1.0, 2.0, 1.5, 50000.0, 1.0]]
+
+        feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0,
+                        fetcher=flaky, fallback_fetcher=coinbase)
+        first = feed.tick()
+        self.assertEqual(first.source, "coinbase")
+        second = feed.tick()
+        self.assertEqual(second.price, 51000.0)
+        self.assertEqual(second.source, "binance-vision")
+        self.assertEqual(feed.fallback_uses, 1)
 
     def test_not_replayable_while_offline_feeds_are(self):
         self.assertFalse(LiveFeed(symbol="BTC/USD").replayable)

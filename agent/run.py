@@ -396,6 +396,7 @@ def run_agent(
     feed_csv: str | Path | None = None,
     feed_live: bool = False,
     live_fetcher: object = None,
+    live_fallback_fetcher: object = None,
     live_poll_seconds: float = 30.0,
     max_run_seconds: float = MAX_RUN_SECONDS,
 ) -> RunSummary:
@@ -445,10 +446,11 @@ def run_agent(
     elif feed_live:
         # Live paper: real public prices, paper money. ``live_fetcher``
         # is the test seam (a stub); the CLI always uses the default
-        # Binance Vision fetcher.
+        # Binance Vision fetcher with a Coinbase fallback (U56).
         feeds = {
             sym: LiveFeed(
                 symbol=sym, fetcher=live_fetcher,
+                fallback_fetcher=live_fallback_fetcher,
                 poll_seconds=live_poll_seconds,
             )
             for sym in symbols
@@ -618,6 +620,7 @@ def run_agent(
             end_reason = "halt: ledger divergence"
             break
         trace.append("tick", {"price": price, "regime": tick_data[primary].regime,
+                              "source": tick_data[primary].source,
                               "equity": round(equity, 2),
                               "prices": {s: round(p, 2) for s, p in prices.items()}},
                      ts=tick)

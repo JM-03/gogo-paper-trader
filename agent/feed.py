@@ -41,6 +41,7 @@ class Tick:
     bar: Bar
     regime: str
     age_seconds: float = 0.0
+    source: str = ""  # U56: which venue served this tick ("binance-vision" / "coinbase"; "" for offline feeds)
 
 
 # Regime script: (name, length in ticks, drift per tick, volatility).
@@ -302,7 +303,29 @@ def _default_kline_fetcher(pair: str) -> list[list]:
 
     url = f"{BINANCE_VISION_KLINES}?symbol={pair}&interval=1m&limit=2"
     req = urllib.request.Request(
-        url, headers={"User-Agent": "gogo-paper-trader/0.2.8"}
+        url, headers={"User-Agent": "gogo-paper-trader/0.2.12"}
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _default_coinbase_fetcher(pair: str) -> list[list]:
+    """Fetch the latest 1m candles for ``pair`` from Coinbase Exchange.
+
+    U56 fallback when Binance Vision is down: public endpoint, no
+    key, ``urllib`` only. ``pair`` arrives Binance-style ("BTCUSDT");
+    the product is the base currency against USD ("BTC-USD").
+    Returns candles NEWEST first; the caller reads close from
+    index 4 and volume from index 5, exactly like a kline row.
+    """
+    import json
+    import urllib.request
+
+    base = pair[:-4]  # "BTCUSDT" -> "BTC"
+    url = (f"https://api.exchange.coinbase.com/products/{base}-USD"
+           f"/candles?granularity=60")
+    req = urllib.request.Request(
+        url, headers={"User-Agent": "gogo-paper-trader/0.2.12"}
     )
     with urllib.request.urlopen(req, timeout=10) as resp:
         return json.loads(resp.read().decode("utf-8"))
@@ -322,12 +345,18 @@ class LiveFeed:
 
     Polls Binance Vision 1m klines (keyless) at most once per
     ``poll_seconds``; between polls the last fetched price is served
-    with a growing ``age_seconds``. A failed poll serves the last
-    known price while it is still fresh; once it is older than
-    ``stale_after_seconds`` (default 120, the same limit the policy
-    engine enforces) the feed raises FeedError and the run stops —
-    the agent never trades on a price it cannot vouch for, and never
-    invents one.
+    with a growing ``age_seconds``. U56: when the primary is down
+    or returns a malformed payload, the poll falls back to Coinbase
+    Exchange 1m candles (public, keyless, same asset, newest first)
+    before giving up — the three overnight runs that died on Vision
+    outages (ticks 65, 63, 125) are what this answers. Which venue
+    served each tick is recorded on the tick (``source``) and in the
+    trace, and ``fallback_uses`` counts the switches. A failed poll
+    on BOTH venues serves the last known price while it is still
+    fresh; once it is older than ``stale_after_seconds`` (default
+    120, the same limit the policy engine enforces) the feed raises
+    FeedError and the run stops — the agent never trades on a price
+    it cannot vouch for, and never invents one.
 
     Bars close every 10 ticks, exactly like the offline feeds, so
     the strategy, indicators, broker and kill switch see the same
@@ -346,6 +375,7 @@ class LiveFeed:
     poll_seconds: float = 30.0
     stale_after_seconds: float = 120.0
     fetcher: object = None
+    fallback_fetcher: object = None
     start_price: float = 0.0
     _price: float = field(default=0.0, init=False, repr=False)
     _tick_no: int = field(default=0, init=False, repr=False)
@@ -356,6 +386,8 @@ class LiveFeed:
     _bar_volume: float = field(default=0.0, init=False, repr=False)
     _last_poll_mono: float | None = field(default=None, init=False, repr=False)
     _last_fetch_wall: float | None = field(default=None, init=False, repr=False)
+    _last_source: str = field(default="binance-vision", init=False, repr=False)
+    fallback_uses: int = field(default=0, init=False)
 
     @property
     def pair(self) -> str:
@@ -373,32 +405,57 @@ class LiveFeed:
         not a list of kline rows (a dict, a list of dicts, a short
         row, bad numbers) becomes a FeedError, never a raw
         KeyError/IndexError escaping the run loop (F2, judge #5).
+
+        U56: the poll tries the primary (Binance Vision) first and
+        the fallback (Coinbase) second; the first venue that returns
+        a well-formed row wins. Only when BOTH fail does this raise
+        FeedError. The fallback price is the same asset on another
+        venue (verified within ~0.2% of Vision on 30 Nov 2026) —
+        the agent trades the price it can vouch for, and the tick
+        records which venue served it.
         """
-        fetch = self.fetcher or _default_kline_fetcher
-        try:
-            rows = fetch(self.pair)
-        except Exception as exc:  # noqa: BLE001 - any fetch failure is a feed failure
-            raise FeedError(
-                f"live feed {self.pair}: fetch failed: {exc}"
-            ) from None
+        primary = self.fetcher or _default_kline_fetcher
+        fallback = self.fallback_fetcher or _default_coinbase_fetcher
+        for name, fn in (("binance-vision", primary),
+                         ("coinbase", fallback)):
+            try:
+                rows = fn(self.pair)
+            except Exception:  # noqa: BLE001 - any fetch failure tries the next venue
+                continue
+            try:
+                price, volume = self._parse(name, rows)
+            except FeedError:
+                continue
+            self._last_source = name
+            if name == "coinbase":
+                self.fallback_uses += 1
+            return price, volume
+        raise FeedError(
+            f"live feed {self.pair}: primary and fallback both failed"
+        )
+
+    @staticmethod
+    def _parse(source: str, rows: object) -> tuple[float, float]:
+        """One (price, volume) from a venue's rows. Raises FeedError
+        on any malformed shape (F2: never a raw KeyError/IndexError).
+
+        Binance Vision returns klines oldest first (take the last
+        row); Coinbase returns candles newest first (take the first
+        row). Both put close at index 4 and volume at index 5.
+        """
         if not rows:
-            raise FeedError(f"live feed {self.pair}: empty kline response")
+            raise FeedError(f"live feed: empty {source} response")
         try:
-            # F2 (judge #5): row selection AND parsing both live
-            # inside the guard — a dict payload or a list-of-dicts
-            # payload used to escape as a raw KeyError, which the run
-            # loop does not fail closed on (it only knows FeedError).
-            # Every malformed shape becomes FeedError here.
-            row = rows[-1]
+            row = rows[-1] if source == "binance-vision" else rows[0]
             price = float(row[4])
             volume = float(row[5])
         except (IndexError, TypeError, ValueError, KeyError):
             raise FeedError(
-                f"live feed {self.pair}: malformed kline response {rows!r}"
+                f"live feed: malformed {source} response {rows!r}"
             ) from None
         if price <= 0:
             raise FeedError(
-                f"live feed {self.pair}: non-positive close {price}"
+                f"live feed: non-positive close {price} from {source}"
             )
         return price, volume
 
@@ -464,6 +521,7 @@ class LiveFeed:
             bar=bar,
             regime="live",
             age_seconds=age,
+            source=self._last_source,
         )
 
     def _serve_cached(self, volume: float, age: float) -> Tick:

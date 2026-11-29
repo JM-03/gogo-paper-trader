@@ -29,6 +29,11 @@ def _row(price: float) -> list:
             "10", 0, "0", 0, "0", "0", "0"]
 
 
+def _failing_fetcher(pair: str) -> list[list]:
+    """Fallback stub that fails: models BOTH venues down (U56)."""
+    raise ConnectionError("all venues down")
+
+
 class _RisingFetcher:
     def __init__(self, start: float = 50000.0, step: float = 10.0) -> None:
         self.price = start
@@ -92,6 +97,7 @@ class TestRunLive(unittest.TestCase):
             summary = run_agent(
                 config, cycles=600, runs_dir=tmp, run_id="live-dead",
                 feed_live=True, live_fetcher=flaky,
+                live_fallback_fetcher=_failing_fetcher,
                 live_poll_seconds=0.0,
             )
             self.assertTrue(summary.kill_tripped)
@@ -104,6 +110,38 @@ class TestRunLive(unittest.TestCase):
             ]
             self.assertEqual(len(kills), 1)
             self.assertIn("live feed down", kills[0]["data"]["reason"])
+
+    def test_fallback_keeps_run_alive_when_primary_dies(self):
+        """U56: Vision dies after tick 1 but the fallback serves, so
+        the run completes instead of tripping — and the trace records
+        the venue switch (tick events carry source "coinbase")."""
+        calls = {"n": 0}
+
+        def flaky(pair: str) -> list[list]:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return [_row(50000.0)]
+            raise ConnectionError("vision down")
+
+        config = load_config(ROOT / "config.yaml")
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = run_agent(
+                config, cycles=30, runs_dir=tmp, run_id="live-fallback",
+                feed_live=True, live_fetcher=flaky,
+                live_fallback_fetcher=_RisingFetcher(),
+                live_poll_seconds=0.0,
+            )
+            self.assertEqual(summary.ticks, 30)
+            self.assertEqual(summary.end_reason, "cycles exhausted")
+            self.assertFalse(summary.kill_tripped)
+            run_dir = Path(tmp) / "live-fallback"
+            sources = {
+                json.loads(line)["data"].get("source")
+                for line in
+                (run_dir / "trace.jsonl").read_text(encoding="utf-8").splitlines()
+                if json.loads(line).get("type") == "tick"
+            }
+            self.assertIn("coinbase", sources)
 
     def test_replay_skips_non_replayable_feeds(self):
         class _CountingFeed:

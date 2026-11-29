@@ -2,6 +2,38 @@
 
 All notable changes to Gogo Paper Trader, newest first.
 
+## v0.2.12 — 30 Nov 2026 (U56: LiveFeed fallback — Elgi's "execute semua" order)
+
+- Overnight run 3 died at tick 125 (~01:39 WIB) on the THIRD
+  Binance Vision outage of the night ("Remote end closed connection
+  without response" on ETHUSDT) — auto-tripped fail-closed in
+  36.812 ms, $10,000 intact, 0 trades. Runs 1–3 all died on feed
+  outages; none ever traded live. The single-endpoint dependence
+  was the clearest remaining weakness, so the live feed now has an
+  automatic fallback.
+- **LiveFeed fallback (U56):** each poll tries Binance Vision first
+  and Coinbase Exchange 1m candles second (public, keyless, stdlib
+  `urllib` only, same asset — verified within ~0.2% of Vision on
+  30 Nov 2026); the first venue returning a well-formed row wins.
+  Only when BOTH fail does the poll raise FeedError (fail closed,
+  as before). Each tick records which venue served it (`source` on
+  the tick, in the trace tick event), and `fallback_uses` counts
+  the switches. A recovered primary is used again on the next poll.
+- 5 new regression tests in `tests/test_live_feed.py` (fallback
+  serves on primary failure / primary malformed, both venues down
+  raises, both malformed raises, primary recovers) plus 1 run-level
+  test in `tests/test_run_live.py` (fallback keeps a run alive when
+  only the primary dies, trace records source "coinbase"). The 5
+  older failure tests and the dying-feed run test now stub the
+  fallback as failing too, so they still assert "all venues down"
+  — without the stub, the dying-feed test did 600 real Coinbase
+  fetches and took 150 s (a real lesson: the default fallback is
+  live in tests unless stubbed). Live-checked against the real
+  endpoints: Vision 60,420.62, fallback Coinbase 60,298.38.
+- Docs updated (README, SAFETY, AGENT): "one public endpoint" ->
+  "two public endpoints with automatic failover". Test count
+  176 -> 182. Example/backtest/CSV numbers unchanged.
+
 ## v0.2.11 — 30 Nov 2026 (judge #5: latch .bak fail-open + LiveFeed KeyError)
 
 - Judge #5 (external, prompt v029, clean clones, every number

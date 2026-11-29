@@ -1,9 +1,11 @@
 # Self-judge scorecard — Gogo Paper Trader
 
-> **Current status (30 Nov 2026 ~01:45 WIB, v0.2.11): 4.05/5
-> (judge #5, external, clean clones) + safety bonus 3/4, 176 tests
+> **Current status (30 Nov 2026 ~02:40 WIB, v0.2.12): 4.05/5
+> (judge #5, external, clean clones) + safety bonus 3/4, 182 tests
 > green, trap pack 20/20, U53 verified FIXED, F1/F2 (judge #5's
-> blocker + major) fixed with regression tests —
+> blocker + major) fixed with regression tests, U56 live-feed
+> fallback added after overnight run 3 died on the third Vision
+> outage (tick 125, 36.812 ms, $10,000 intact) —
 > crash-safe state, kill latency measured on disk, offline CSV crash
 > replay, backtest now enforces the same streak rules as a live run,
 > a run into a latched directory now refuses loudly — and the
@@ -749,6 +751,30 @@ judges missed:
   video cut #6 shows "Ran 170 tests" while the suite is 174 —
   re-cut deferred, code + test only. Full verdict:
   `hidden_files/JUDGE4_VERDICT.md` (goal workspace, not in repo).
+
+# Addendum v0.2.12 — 30 Nov 2026 ~02:40 WIB (U56: LiveFeed fallback)
+
+Elgi's order, 02:31 WIB: "loo execute semua.. upgrade maksimal
+to top 1" — execute ALL the remaining upgrades (fallback feed,
+restart run 4, video re-cut, judge #6). The trigger was run 3
+dying at tick 125 on the third Binance Vision outage of the night
+(36.812 ms fail-closed, $10,000 intact, 0 trades) — three
+overnight runs, three feed deaths, zero live trades. The
+single-endpoint dependence was the one remaining weakness that a
+few hours of work could actually fix.
+
+- LiveFeed now polls Binance Vision first, Coinbase Exchange 1m
+  candles second; first well-formed row wins; both down ->
+  FeedError (fail closed, unchanged). Tick records `source`;
+  `fallback_uses` counts switches; primary recovers on next poll.
+- 5 new tests; the 5 older failure tests stub the fallback as
+  failing so they still assert "all venues down". Live-checked
+  against real endpoints (Vision 60,420.62 / Coinbase 60,298.38).
+- Docs: "one public endpoint" -> "two public endpoints with
+  automatic failover" (README, SAFETY, AGENT). Suite 176 -> 182
+  (5 feed tests + 1 run-level test).
+- Example run, backtest, CSV replay and trap pack numbers are
+  unchanged (no strategy or policy code touched).
 
 # Addendum v0.2.11 — 30 Nov 2026 ~01:45 WIB (judge #5)
 

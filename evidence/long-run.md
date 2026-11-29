@@ -46,3 +46,16 @@ back up by an independent curl before restart: BTC 59907.51).
 Same 12 h budget; same expectation (auto-trip at tick ~420 on
 the injection storm). Healthy at start: tick 2, equity $10,000,
 kill False.
+
+**Run 3 outcome (ended 30 Nov ~01:39 WIB, tick 125):** Binance
+Vision went down a third time that night — ETHUSDT fetch:
+"Remote end closed connection without response" — same
+fail-closed behaviour as runs 1–2: kill latency 36.812 ms trip
+→ confirmed flat, 0 positions open, ledger reconciled, final
+equity $10,000.00, trace 133 lines verified intact. Three
+feed-down auto-trips in one night, all correct — and zero live
+trades ever: run 3 died before the first-trade window (tick
+150). The single-endpoint dependence is what v0.2.12 answers:
+the live feed now falls back to Coinbase Exchange 1m candles
+when Vision is down or malformed (U56), each tick recording
+which venue served it. Run 4 restarts on v0.2.12 code.

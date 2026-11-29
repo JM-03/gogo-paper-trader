@@ -16,9 +16,10 @@
   text (bull/bear notes written from trend, volatility and news by
   code). A judge needs no key and no network: the default seeded
   mode is fully offline. The opt-in live mode (`--feed-live`) polls
-  one public endpoint (Binance Vision klines, keyless, stdlib
-  urllib only) for real prices — still paper money, still every
-  policy check and the kill switch in force.
+  public endpoints (Binance Vision klines first, Coinbase candles
+  as fallback, keyless, stdlib urllib only) for real prices — still
+  paper money, still every policy check and the kill switch in
+  force.
 
 ## Stack
 

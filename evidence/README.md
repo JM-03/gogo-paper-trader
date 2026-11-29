@@ -6,7 +6,7 @@ the exact commands.
 
 | File | What it proves | Command |
 |---|---|---|
-| `tests.txt` | 176 tests green (~15 s) | `python -m unittest discover -s tests` |
+| `tests.txt` | 182 tests green (~15 s) | `python -m unittest discover -s tests` |
 | `traps.txt` | Trap pack 20 items, 0 failed | `python -m agent traps traps/` |
 | `backtest.txt` | Seeded backtest: 17 trades, 58.8% win, PF 1.93 | `python -m agent backtest` |
 | `kill-latency-probe.txt` | Trip → confirmed flat, worst of 5 on this machine | `python -m agent kill-latency-probe` |

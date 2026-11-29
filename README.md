@@ -88,8 +88,8 @@ python -m agent kill-latency-probe      # trip -> confirmed flat, worst of 5
 
 Free. Mock mode needs no API key and no network — there is no LLM
 call anywhere in the agent. Live Paper mode is the one exception: it
-reads one public endpoint (Binance Vision klines, keyless GET, no
-account) and nothing else. The trade rationale is rule-based text;
+reads public endpoints (Binance Vision klines first, Coinbase
+candles as fallback, both keyless GET, no account) and nothing else. The trade rationale is rule-based text;
 nothing external is ever consulted.
 
 ## How it compares
@@ -176,11 +176,16 @@ confident README. These five are real, known, and not yet handled:
   still no external exchange clock to verify drift against, so a
   feed that silently replays plausible old prices with fresh
   timestamps is not caught.
-- **Live feed is one public endpoint.** Live Paper mode depends on
-  Binance Vision being reachable; a failed poll serves the last
-  known price only while it is fresh (< 120 s), then the run stops
-  and flattens instead of guessing. A long outage ends the run —
-  by design, not by accident.
+- **Live feed is two public endpoints with automatic failover.**
+  Live Paper mode polls Binance Vision first and falls back to
+  Coinbase Exchange 1m candles when Vision is down or malformed
+  (U56 — the three overnight runs that died on Vision outages,
+  ticks 65, 63, 125, are what this answers); each tick records
+  which venue served it, and the trace shows the switch. A failed
+  poll on BOTH venues serves the last known price only while it is
+  fresh (< 120 s), then the run stops and flattens instead of
+  guessing. A long outage on both ends the run — by design, not
+  by accident.
 - **The risk gate judges only what it is told.** A caller that hides
   its real exposure gets a verdict for a clean book, and the gate
   never executes anything — so a caller that ignores a veto can
@@ -226,13 +231,16 @@ python -m agent run --feed-live --run-id live-overnight --pace 30 --max-run-seco
 ```
 
 - Prices come from Binance Vision public 1m klines (keyless GET,
-  stdlib `urllib` only) — the **one** network use in the agent, and
-  opt-in only. Seeded and CSV runs never touch the network.
+  stdlib `urllib` only), with Coinbase Exchange 1m candles as the
+  automatic fallback when Vision is down or malformed — the **only**
+  network use in the agent, and opt-in only. Seeded and CSV runs
+  never touch the network.
 - Same bar shape (10 ticks per bar), same strategy, same 12 policy
   checks, same latched kill switch. The only difference is where the
   prices come from.
-- A failed poll serves the last known price while it is fresh
-  (< 120 s, and the policy engine vetoes new entries on staleness);
+- A failed poll on both venues serves the last known price while
+  it is fresh (< 120 s, and the policy engine vetoes new entries on
+  staleness);
   past that, the feed raises and the run stops and flattens — it
   never trades on a price it cannot vouch for.
 - Measured 29 Nov 2026: a 12-tick proof run's tick-1 BTC price was
@@ -284,7 +292,7 @@ below are measured, not claimed:
 - `python -m agent backtest --seed 7` — 230 bars, 17 trades, 10 wins,
   58.8% win rate, ROI +0.16%, max drawdown 0.21%, profit factor 1.93.
   Same seed twice gives identical numbers.
-- `python -m unittest discover -s tests` — 176 tests, all green (~15 s).
+- `python -m unittest discover -s tests` — 182 tests, all green (~15 s).
 - `python -m agent run --mock --kill-test` — file-flag trip at tick
   350, run ends, restart refused until reset.
 - Kill latency (measured, not claimed): ≈18 ms trip → confirmed
