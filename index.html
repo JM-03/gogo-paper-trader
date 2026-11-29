@@ -3,37 +3,94 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="60">
 <title>Gogo Paper Trader — live monitor</title>
-<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#111}
-h1{font-size:1.4rem}.big{font-size:1.15rem}.kill{color:#b91c1c;font-weight:700}
-.ok{color:#15803d;font-weight:700}table{border-collapse:collapse;width:100%}
-td,th{border:1px solid #ccc;padding:.35rem .5rem;text-align:left}
-pre{background:#f3f4f6;padding:.75rem;overflow:auto;font-size:.8rem}
-.muted{color:#666;font-size:.85rem}</style></head><body>
-<h1>Gogo Paper Trader — live monitor</h1>
-<p class="muted">Public read-only snapshot. Paper only — no real money. No kill control on this page.</p>
-<p class="big">Run: <b>live-overnight-3</b> &middot; Tick 30 &middot; RUNNING — live prices from Binance Vision</p>
-<p>Last update: <b>00:48:03</b> WIB &middot; Equity: <b>$10,000.00</b> &middot; P&amp;L: <b>$0.00</b></p>
-<p>BTC/USD: <b>59927.47</b> &middot; ETH/USD: <b>1654.33</b></p>
-<p>Kill switch: <span class="ok">ARMED</span></p>
-
-<h2>Open positions</h2>
-<table><tr><th>Symbol</th><th>Side</th><th>Size</th><th>Entry</th><th>Stop</th><th>Target</th></tr>
-<tr><td colspan="6">No open positions.</td></tr>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background: #0b0f14; color: #e6edf3; min-height: 100vh; }
+.wrap { max-width: 880px; margin: 0 auto; padding: 28px 20px 40px; }
+.topbar { display: flex; align-items: baseline; justify-content: space-between;
+  flex-wrap: wrap; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid #21262d; }
+.brand { font-size: 20px; font-weight: 800; letter-spacing: .04em; }
+.brand span { color: #58a6ff; }
+.live { display: inline-flex; align-items: center; gap: 7px; font-size: 12px;
+  font-weight: 700; letter-spacing: .12em; color: #3fb950; }
+.live i { width: 9px; height: 9px; border-radius: 50%; background: #3fb950;
+  animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+.sub { color: #8b949e; font-size: 13px; margin-top: 10px; }
+.sub b { color: #e6edf3; }
+.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 20px 0; }
+.card { background: #161b22; border: 1px solid #2d333b; border-radius: 10px; padding: 14px 16px; }
+.card .label { font-size: 11px; letter-spacing: .1em; color: #8b949e; font-weight: 700; }
+.card .value { font-size: 22px; font-weight: 800; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.card .note { font-size: 12px; color: #8b949e; margin-top: 4px; }
+.pos { color: #3fb950; } .neg { color: #f85149; }
+.strip { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 20px; }
+.badge { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .06em;
+  padding: 5px 11px; border-radius: 999px; }
+.badge.green { background: rgba(63,185,80,.15); color: #3fb950; border: 1px solid rgba(63,185,80,.4); }
+.badge.red { background: rgba(248,81,73,.15); color: #f85149; border: 1px solid rgba(248,81,73,.4); }
+.badge.grey { background: #21262d; color: #8b949e; border: 1px solid #30363d; }
+.panel { background: #161b22; border: 1px solid #2d333b; border-radius: 10px;
+  padding: 16px 18px; margin-bottom: 16px; }
+.panel h2 { font-size: 13px; letter-spacing: .1em; color: #8b949e; font-weight: 700; margin-bottom: 12px; }
+.chart-meta { display: flex; justify-content: space-between; font-size: 12px; color: #8b949e; margin-top: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th { text-align: left; color: #8b949e; font-size: 11px; letter-spacing: .08em;
+  padding: 6px 8px; border-bottom: 1px solid #2d333b; }
+td { padding: 9px 8px; border-bottom: 1px solid #21262d; font-variant-numeric: tabular-nums; }
+tr:last-child td { border-bottom: none; }
+.empty { color: #8b949e; }
+.feed { list-style: none; font-size: 13.5px; }
+.feed li { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid #21262d;
+  font-variant-numeric: tabular-nums; }
+.feed li:last-child { border-bottom: none; }
+.feed .n { color: #58a6ff; font-weight: 700; min-width: 34px; }
+.feed .t { color: #8b949e; min-width: 74px; }
+.footer { color: #8b949e; font-size: 12.5px; margin-top: 22px; line-height: 1.6; }
+.footer a { color: #58a6ff; text-decoration: none; }
+@media (max-width: 640px) { .cards { grid-template-columns: repeat(2, 1fr); } .card .value { font-size: 18px; } }
+</style></head><body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">GOGO <span>PAPER TRADER</span></div>
+    <div class="live"><i></i>LIVE</div>
+  </div>
+  <p class="sub">Run <b>live-overnight-3</b> &middot; Tick <b>41</b> &middot; RUNNING — live prices from Binance Vision</p>
+  <div class="cards">
+    <div class="card"><div class="label">BTC / USD</div><div class="value">$60,035.87</div><div class="note">Binance Vision &middot; live</div></div>
+    <div class="card"><div class="label">ETH / USD</div><div class="value">$1,657.50</div><div class="note">Binance Vision &middot; live</div></div>
+    <div class="card"><div class="label">EQUITY</div><div class="value">$10,000.00</div><div class="note">Paper &middot; start $10,000.00</div></div>
+    <div class="card"><div class="label">P&amp;L</div><div class="value pos">0.00</div><div class="note">Trades opened: 0</div></div>
+  </div>
+  <div class="strip">
+    <span class="badge green">KILL SWITCH: ARMED</span>
+    <span class="badge grey">LAST UPDATE 00:53:57 WIB</span>
+    
+  </div>
+  <div class="panel"><h2>BTC / USD — LAST 41 TICKS</h2><svg viewBox="0 0 720 150" width="100%" preserveAspectRatio="none" style="display:block;height:150px"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fb950" stop-opacity=".25"/><stop offset="1" stop-color="#3fb950" stop-opacity="0"/></linearGradient></defs><polygon points="8.0,142 8.0,122.3 25.6,142.0 43.2,141.4 60.8,139.5 78.4,114.0 96.0,117.3 113.6,113.4 131.2,117.5 148.8,89.9 166.4,79.5 184.0,93.7 201.6,116.6 219.2,133.7 236.8,141.8 254.4,124.6 272.0,105.1 289.6,100.7 307.2,94.5 324.8,107.4 342.4,99.4 360.0,130.1 377.6,110.0 395.2,110.0 412.8,110.1 430.4,114.3 448.0,135.9 465.6,127.1 483.2,141.4 500.8,139.4 518.4,122.4 536.0,122.3 553.6,113.2 571.2,90.6 588.8,95.4 606.4,56.6 624.0,37.6 641.6,8.0 659.2,25.1 676.8,14.0 694.4,21.1 712.0,18.1 712.0,142" fill="url(#g)"/><polyline points="8.0,122.3 25.6,142.0 43.2,141.4 60.8,139.5 78.4,114.0 96.0,117.3 113.6,113.4 131.2,117.5 148.8,89.9 166.4,79.5 184.0,93.7 201.6,116.6 219.2,133.7 236.8,141.8 254.4,124.6 272.0,105.1 289.6,100.7 307.2,94.5 324.8,107.4 342.4,99.4 360.0,130.1 377.6,110.0 395.2,110.0 412.8,110.1 430.4,114.3 448.0,135.9 465.6,127.1 483.2,141.4 500.8,139.4 518.4,122.4 536.0,122.3 553.6,113.2 571.2,90.6 588.8,95.4 606.4,56.6 624.0,37.6 641.6,8.0 659.2,25.1 676.8,14.0 694.4,21.1 712.0,18.1" fill="none" stroke="#3fb950" stroke-width="2" stroke-linejoin="round"/><circle cx="712.0" cy="18.1" r="3.5" fill="#3fb950"/></svg><div class="chart-meta"><span>Low $59,907.10</span><span>High $60,046.40</span><span>Last $60,035.87</span></div></div>
+  <div class="panel"><h2>OPEN POSITIONS</h2>
+    <table><tr><th>SYMBOL</th><th>SIDE</th><th>SIZE</th><th>ENTRY</th><th>STOP</th><th>TARGET</th></tr>
+    <tr><td colspan="6" class="empty">No open positions — agent is waiting for a setup.</td></tr>
 </table>
-<h2>Recent trace</h2>
-<pre>#1 [tick] {&quot;equity&quot;: 10000.0, &quot;price&quot;: 59956.5, &quot;prices&quot;: {&quot;BTC/USD&quot;: 59956.5, &quot;ETH/USD&quot;: 1654.99}, &quot;regime&quot;: &quot;live&quot;}
-#2 [tick] {&quot;equity&quot;: 10000.0, &quot;price&quot;: 59943.08, &quot;prices&quot;: {&quot;BTC/USD&quot;: 59943.08, &quot;ETH/USD&quot;: 1654.83}, &quot;regime&quot;: &quot;live&quot;}
-#3 [tick] {&quot;equity&quot;: 10000.0, &quot;price&quot;: 59951.36, &quot;prices&quot;: {&quot;BTC/USD&quot;: 59951.36, &quot;ETH/USD&quot;: 1654.99}, &quot;regime&quot;: &quot;live&quot;}
-#4 [heartbeat] {&quot;equity&quot;: 10000.0, &quot;positions&quot;: 0, &quot;tick&quot;: 20}
-#5 [tick] {&quot;equity&quot;: 10000.0, &quot;price&quot;: 59919.52, &quot;prices&quot;: {&quot;BTC/USD&quot;: 59919.52, &quot;ETH/USD&quot;: 1654.34}, &quot;regime&quot;: &quot;live&quot;}
-#6 [tick] {&quot;equity&quot;: 10000.0, &quot;price&quot;: 59940.33, &quot;prices&quot;: {&quot;BTC/USD&quot;: 59940.33, &quot;ETH/USD&quot;: 1654.94}, &quot;regime&quot;: &quot;live&quot;}
-#7 [tick] {&quot;equity&quot;: 10000.0, &quot;price&quot;: 59940.32, &quot;prices&quot;: {&quot;BTC/USD&quot;: 59940.32, &quot;ETH/USD&quot;: 1654.91}, &quot;regime&quot;: &quot;live&quot;}
-#8 [tick] {&quot;equity&quot;: 10000.0, &quot;price&quot;: 59940.24, &quot;prices&quot;: {&quot;BTC/USD&quot;: 59940.24, &quot;ETH/USD&quot;: 1655.15}, &quot;regime&quot;: &quot;live&quot;}
-#9 [tick] {&quot;equity&quot;: 10000.0, &quot;price&quot;: 59935.88, &quot;prices&quot;: {&quot;BTC/USD&quot;: 59935.88, &quot;ETH/USD&quot;: 1654.81}, &quot;regime&quot;: &quot;live&quot;}
-#10 [tick] {&quot;equity&quot;: 10000.0, &quot;price&quot;: 59913.4, &quot;prices&quot;: {&quot;BTC/USD&quot;: 59913.4, &quot;ETH/USD&quot;: 1654.1}, &quot;regime&quot;: &quot;live&quot;}
-#11 [tick] {&quot;equity&quot;: 10000.0, &quot;price&quot;: 59922.57, &quot;prices&quot;: {&quot;BTC/USD&quot;: 59922.57, &quot;ETH/USD&quot;: 1654.3}, &quot;regime&quot;: &quot;live&quot;}
-#12 [tick] {&quot;equity&quot;: 10000.0, &quot;price&quot;: 59907.74, &quot;prices&quot;: {&quot;BTC/USD&quot;: 59907.74, &quot;ETH/USD&quot;: 1653.69}, &quot;regime&quot;: &quot;live&quot;}
-#13 [tick] {&quot;equity&quot;: 10000.0, &quot;price&quot;: 59909.77, &quot;prices&quot;: {&quot;BTC/USD&quot;: 59909.77, &quot;ETH/USD&quot;: 1653.99}, &quot;regime&quot;: &quot;live&quot;}
-#14 [tick] {&quot;equity&quot;: 10000.0, &quot;price&quot;: 59927.47, &quot;prices&quot;: {&quot;BTC/USD&quot;: 59927.47, &quot;ETH/USD&quot;: 1654.33}, &quot;regime&quot;: &quot;live&quot;}</pre>
-<p class="muted">Source: <a href="https://github.com/JM-03/gogo-paper-trader">repo</a> &middot; <a href="https://www.youtube.com/watch?v=n938uaAq7QE">demo video</a> &middot; Agentware 2026, Open Track. Page refreshes every minute; data refreshes every 5 minutes.</p>
+  </div>
+  <div class="panel"><h2>RECENT ACTIVITY</h2>
+    <ul class="feed"><li><span class="n">#1</span><span class="t">tick</span><span>tick ? &middot; BTC 59,927.59 &middot; ETH 1,654.30 &middot; equity $10,000.00</span></li>
+<li><span class="n">#2</span><span class="t">tick</span><span>tick ? &middot; BTC 59,937.06 &middot; ETH 1,654.50 &middot; equity $10,000.00</span></li>
+<li><span class="n">#3</span><span class="t">tick</span><span>tick ? &middot; BTC 59,960.51 &middot; ETH 1,655.21 &middot; equity $10,000.00</span></li>
+<li><span class="n">#4</span><span class="t">tick</span><span>tick ? &middot; BTC 59,955.58 &middot; ETH 1,655.46 &middot; equity $10,000.00</span></li>
+<li><span class="n">#5</span><span class="t">tick</span><span>tick ? &middot; BTC 59,995.85 &middot; ETH 1,655.92 &middot; equity $10,000.00</span></li>
+<li><span class="n">#6</span><span class="t">tick</span><span>tick ? &middot; BTC 60,015.67 &middot; ETH 1,656.83 &middot; equity $10,000.00</span></li>
+<li><span class="n">#7</span><span class="t">tick</span><span>tick ? &middot; BTC 60,046.40 &middot; ETH 1,658.32 &middot; equity $10,000.00</span></li>
+<li><span class="n">#8</span><span class="t">tick</span><span>tick ? &middot; BTC 60,028.58 &middot; ETH 1,657.75 &middot; equity $10,000.00</span></li>
+<li><span class="n">#9</span><span class="t">tick</span><span>tick ? &middot; BTC 60,040.19 &middot; ETH 1,657.97 &middot; equity $10,000.00</span></li>
+<li><span class="n">#10</span><span class="t">tick</span><span>tick ? &middot; BTC 60,032.81 &middot; ETH 1,657.48 &middot; equity $10,000.00</span></li>
+<li><span class="n">#11</span><span class="t">heartbeat</span><span>heartbeat &middot; tick 40 &middot; 0 open position(s)</span></li>
+<li><span class="n">#12</span><span class="t">tick</span><span>tick ? &middot; BTC 60,035.87 &middot; ETH 1,657.50 &middot; equity $10,000.00</span></li>
+</ul>
+  </div>
+  <p class="footer">Paper only — no real money. This page is read-only: no kill control here.<br>
+  Source: <a href="https://github.com/JM-03/gogo-paper-trader">repo</a> &middot; <a href="https://www.youtube.com/watch?v=n938uaAq7QE">demo video</a> &middot; Agentware 2026, Open Track.<br>
+  Page refreshes every minute; data refreshes every 5 minutes.</p>
+</div>
 </body></html>
