@@ -621,7 +621,16 @@ no verified number from v0.2.7.
   3W/5L, $9,997.64, −$2.36, 0.15% DD, 604 lines; backtest 17 trades
   / 58.8% / PF 1.93 / $10,016.32; CSV replay 360 ticks, 7 trades
   6W/1L, +$17.52, 442 lines; trap pack 20/20. Tests **138 → 163**,
-  all green (25 new: 10 live feed, 11 gate, 4 live runs). One real
+  all green (25 new: 10 live feed, 11 gate, 4 live runs).
+- **Clean-clone rehearsal of HEAD eae941b (29 Nov ~21:45 WIB):**
+  clone 1.4 s; 163 tests green in 4.3 s; fresh example run
+  reproduces exactly (420 ticks, 8 trades 3W/5L, $9,997.64, 0.7 s);
+  `verify runs/example` 604 lines intact; backtest 17 / 58.8% /
+  PF 1.93 / $10,016.32; crash replay 360 ticks, 7 trades 6W/1L,
+  +$17.52, 442 lines verified; gate demo runs from the clone
+  (approve / shrink / veto); probe worst-of-5 138.187 ms (inside
+  the documented 17–162 ms range); fail-fast verified (exit 1,
+  "already latched"). One real
   bug caught by the new tests: a transport failure in the live
   fetcher used to escape as a raw socket exception instead of
   `FeedError`, which would have crashed the loop with open positions
