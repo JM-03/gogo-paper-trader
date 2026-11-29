@@ -51,7 +51,7 @@ bb7f20f → c9a6adc). Scores are strict; a claim without evidence scores low.
 - Audit Trail +1: hash-chained trace, 475 events verified present.
 
 ## Revision list (priority order — Reliability first)
-1. **Trap pack** (needs Elgi): fetch from Discord #announcements or the badjinkand@gmail.com kickoff email → `traps/` verbatim → `python -m agent traps traps/` → commit `tests/trap-pack/RESULTS.md`. Without this, Reliability cannot rise above 3.
+1. **Trap pack** (needs Elgi): fetch from Discord #announcements or the kickoff email → `traps/` verbatim → `python -m agent traps traps/` → commit `tests/trap-pack/RESULTS.md`. Without this, Reliability cannot rise above 3.
 2. **U27 watchdog process**: separate small process that watches the run heartbeat/state.json and trips the kill if the main loop hangs. (Currently the kill check lives inside the loop it is supposed to save.)
 3. **U30 ledger reconciliation**: every cycle, compare the internal ledger against the paper broker's state; mismatch → halt + log.
 4. **Verify U28/U29 in run.py + broker.py**: cancel-pending-first-then-flatten order on trip; closes must bypass the policy engine (reducing exposure is always allowed).
@@ -150,7 +150,7 @@ Demo stays 4 until Elgi approves the cut and it is uploaded.
 Elgi approved the upload from his PC ("Udah, eksekusi upload
 sekarang"). Browser task on his PC Chrome uploaded
 gogo-paper-trader-demo-v1.mp4 to YouTube as UNLISTED on
-nicoaji04@gmail.com (channel JM, @JM-fd8dh): watch URL
+the JM channel (@JM-fd8dh): watch URL
 https://www.youtube.com/watch?v=ep5_b7ZMZtA, title "Gogo Paper
 Trader — Agentware 2026 Demo", visibility "Tidak publik" confirmed
 on the video page, plays 1:48 with HD. (Note: the browser first
