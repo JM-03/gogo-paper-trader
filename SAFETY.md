@@ -30,7 +30,7 @@ before it can execute. The LLM is never in this path. The limits:
 | Total portfolio risk | 2% of equity (sum over open positions) | order rejected |
 | Volatility kill | realised vol > 2.5σ of recent baseline | entries paused |
 | Stale data guard | feed tick older than 120 s | new entries blocked until fresh data |
-| Session circuit breaker | 5% loss in one session | exit ALL positions, halt for the day |
+| Session circuit breaker | 5% loss in one session | new entries blocked, halt for the day |
 | Ledger divergence | fills journal vs live cash/positions disagree | **run halts, kill latched** |
 
 A rejected order is logged with the exact rule that rejected it.
@@ -84,7 +84,7 @@ runs/example/summary.md` and
 `python -m agent kill-latency-probe` — the same probe as
 `scripts/measure_kill_latency.py`, now a first-class command. The probe runs on the repo
 disk on purpose: /tmp is a tmpfs where fsync is nearly free, and an
-early probe there understated the number at 1.4 ms. The trip is
+early probe there understated the number. The trip is
 dominated by two fsyncs for the crash-safe latch (v0.2.4): durability
 costs ~70 ms, and 70 ms is still ~3x faster than a human pressing
 the button. The number follows the disk: the same probe on tmpfs

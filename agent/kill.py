@@ -24,7 +24,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from .atomicio import atomic_write_text, load_json_with_backup
+from .atomicio import atomic_write_text
 
 KILL_FILE = "KILL"
 KILL_ENV = "GOGO_KILL"
@@ -53,17 +53,38 @@ class KillSwitch:
         return self.run_dir / STATE_FILE
 
     def _load(self) -> KillState:
+        # F1 (judge #5): the .bak is trusted ONLY when it is itself
+        # tripped. A stale untripped .bak — left behind by
+        # trip -> reset -> trip — must never silently release the
+        # latch when the primary tears. The U49 fail-closed rule
+        # stands: an unreadable primary with no tripped backup
+        # reads as tripped, and only a human reset clears it.
         path = self._state_path()
-        if not path.exists():
-            return KillState()
-        data = load_json_with_backup(path)
-        if data is None:
-            # Fail CLOSED (U49): an unreadable state file must never
-            # silently un-latch a kill. A torn write after a trip used
-            # to return "untripped" here. A human resets with a reason.
+        data = self._read_json(path) if path.exists() else None
+        if data is not None:
+            return self._state_from(data)
+        bak = self._read_json(path.with_name(path.name + ".bak"))
+        if bak is not None and bak.get("tripped"):
+            return self._state_from(bak)
+        if path.exists():
             return KillState(tripped=True, layer="corrupt-state",
                              reason="kill state unreadable — fail closed",
                              tick=0)
+        return KillState()
+
+    @staticmethod
+    def _read_json(path: Path) -> dict | None:
+        """One JSON object from ``path``; None when missing, torn or
+        not an object. Never raises."""
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    @staticmethod
+    def _state_from(data: dict) -> KillState:
+        """KillState from parsed JSON; fail CLOSED on bad field types."""
         try:
             return KillState(
                 tripped=bool(data.get("tripped", False)),

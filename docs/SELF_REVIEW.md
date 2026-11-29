@@ -1,7 +1,9 @@
 # Self-judge scorecard — Gogo Paper Trader
 
-> **Current status (30 Nov 2026 ~00:50 WIB, v0.2.10): 4.55/5
-> (judge #4) + safety bonus 4/4, 174 tests green, trap pack 20/20,
+> **Current status (30 Nov 2026 ~01:45 WIB, v0.2.11): 4.05/5
+> (judge #5, external, clean clones) + safety bonus 3/4, 176 tests
+> green, trap pack 20/20, U53 verified FIXED, F1/F2 (judge #5's
+> blocker + major) fixed with regression tests —
 > crash-safe state, kill latency measured on disk, offline CSV crash
 > replay, backtest now enforces the same streak rules as a live run,
 > a run into a latched directory now refuses loudly — and the
@@ -747,3 +749,35 @@ judges missed:
   video cut #6 shows "Ran 170 tests" while the suite is 174 —
   re-cut deferred, code + test only. Full verdict:
   `hidden_files/JUDGE4_VERDICT.md` (goal workspace, not in repo).
+
+# Addendum v0.2.11 — 30 Nov 2026 ~01:45 WIB (judge #5)
+
+Judge #5 (external, prompt v029, clean clones, every number
+re-measured) returned **FIX FIRST, 4.05/5, safety 3/4** on v0.2.10.
+U53 verified FIXED two ways (judge's own probe worst-of-5
+115.567 ms, 3 positions, all flat confirmed). Best Kill Switch
+awarded to Gogo over LoopLasso in the visible field; top-3
+confirmed (#2 of 3, behind Bill-Shock). But the judge found a
+BLOCKER and a MAJOR in the safety core itself — both fixed here:
+
+- **F1 BLOCKER — latch .bak fail-open.** Trip -> reset -> trip
+  leaves a stale UNTRIPPED `.bak`; corrupting the primary then
+  loaded the latch as untripped. Fix: `.bak` trusted only when it
+  is itself tripped; unreadable primary + no tripped backup reads
+  as tripped (fail closed). Regression test added.
+- **F2 MAJOR — LiveFeed KeyError escape.** A dict payload or a
+  list-of-dicts payload crashed the run with open positions and
+  no flatten. Fix: row selection + parsing inside the guard,
+  `KeyError` caught, every malformed shape becomes `FeedError`.
+  Regression test added (3 payload shapes).
+- **F3–F6 doc sweep:** AGENT.md live mode disclosed; circuit
+  breaker reworded to "blocks new entries"; ghost tool
+  `cancel_paper_order` removed; version metadata 0.1.0 -> 0.2.11.
+- **F8:** literal superseded latency numbers removed from
+  README/SAFETY (correction note kept, numbers stay only in this
+  file's dated history).
+- **Tests 174 -> 176, all green. No verified number moved.**
+- **Usefulness stays 3.5** (judge #5): live prices + gate narrowed
+  the gap but Bill-Shock's verified real-money savings still lead.
+  That is a structural gap, not a fixable bug in the remaining
+  hours — the play is Best Kill Switch + podium, honestly stated.

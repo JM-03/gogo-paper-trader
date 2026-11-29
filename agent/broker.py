@@ -324,7 +324,7 @@ class PaperBroker:
         tick: int,
         reason: str,
     ) -> tuple[list[ClosedTrade], list[dict]]:
-        """Close every open position (kill switch / circuit breaker).
+        """Close every open position (kill switch).
 
         ``price`` may be a single price or a symbol -> price map.
 

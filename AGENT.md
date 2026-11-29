@@ -11,11 +11,14 @@
   portfolio-level caps (max deployed 30%, total risk 2%, max 3 open
   positions) span symbols, and at most one position is open per symbol
   at a time.
-- No LLM anywhere in the agent: there is no API key, no network call,
-  and no model output in any decision path. The trade rationale is
-  rule-based text (bull/bear notes written from trend, volatility and
-  news by code). A judge needs no key and no network: mock mode is the
-  default, and it is the only mode.
+- No LLM anywhere in the agent: there is no API key and no model
+  output in any decision path. The trade rationale is rule-based
+  text (bull/bear notes written from trend, volatility and news by
+  code). A judge needs no key and no network: the default seeded
+  mode is fully offline. The opt-in live mode (`--feed-live`) polls
+  one public endpoint (Binance Vision klines, keyless, stdlib
+  urllib only) for real prices — still paper money, still every
+  policy check and the kill switch in force.
 
 ## Stack
 
@@ -38,8 +41,9 @@ install. Runs on any machine with Python 3.11+.
 ## Tools (allowlist — the agent can call nothing else)
 
 - `read_market` — simulated price feed + news text feed (untrusted input)
-- `place_paper_order` / `cancel_paper_order` — virtual broker, via the
-  policy engine
+- `place_paper_order` — virtual broker, via the policy engine
+  (there is no cancel-order tool: fills are immediate, and open
+  positions close through the broker, never through a tool call)
 - `write_log` — append to the trace
 - `report_status` — dashboard state
 
@@ -56,7 +60,7 @@ Stop conditions: daily loss ≥2% (halt for the day), drawdown ≥5%
 (kill, latched), 20 trades (budget exhausted), 3 blocked injections /
 5 bad ticks / 3 policy rejections (auto-trip), or any manual kill layer.
 Plus: volatility kill (>2.5σ), stale-data guard (120 s), session
-circuit breaker (5% session loss → exit all), anti-martingale (halve
+circuit breaker (5% session loss → block new entries), anti-martingale (halve
 size after 2 consecutive losses), max hold 60 bars (a position that
 outlives its thesis closes, reason "hold-limit"). Stops survive a
 crash: positions are persisted to disk on every fill, and on restart

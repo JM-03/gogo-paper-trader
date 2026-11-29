@@ -1,6 +1,6 @@
-trip 1: 97.762 ms (3 positions closed, flat confirmed)
-trip 2: 98.149 ms (3 positions closed, flat confirmed)
-trip 3: 88.872 ms (3 positions closed, flat confirmed)
-trip 4: 81.322 ms (3 positions closed, flat confirmed)
-trip 5: 91.559 ms (3 positions closed, flat confirmed)
-worst of 5: 98.149 ms
+trip 1: 87.211 ms (3 positions closed, flat confirmed)
+trip 2: 71.476 ms (3 positions closed, flat confirmed)
+trip 3: 72.966 ms (3 positions closed, flat confirmed)
+trip 4: 80.942 ms (3 positions closed, flat confirmed)
+trip 5: 86.074 ms (3 positions closed, flat confirmed)
+worst of 5: 87.211 ms

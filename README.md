@@ -284,7 +284,7 @@ below are measured, not claimed:
 - `python -m agent backtest --seed 7` — 230 bars, 17 trades, 10 wins,
   58.8% win rate, ROI +0.16%, max drawdown 0.21%, profit factor 1.93.
   Same seed twice gives identical numbers.
-- `python -m unittest discover -s tests` — 174 tests, all green (~15 s).
+- `python -m unittest discover -s tests` — 176 tests, all green (~15 s).
 - `python -m agent run --mock --kill-test` — file-flag trip at tick
   350, run ends, restart refused until reset.
 - Kill latency (measured, not claimed): ≈18 ms trip → confirmed
@@ -308,8 +308,8 @@ below are measured, not claimed:
   slowness: 18 ms is still ~15x faster than a human pressing the
   button. The number follows the disk: the same probe on tmpfs
   measures ~1 ms, because fsync there is nearly free. (Earlier docs
-  quoted 0.27 ms / 1.4 ms; those were measured before atomic writes
-  and on tmpfs — corrected in v0.2.5, see docs/SELF_REVIEW.md.)
+  quoted much smaller numbers; those were measured before atomic
+  writes and on tmpfs — corrected in v0.2.5, see docs/SELF_REVIEW.md.)
 - `python examples/external_agent.py` — 3 outside proposals through
   the gate: approved whole, shrunk to the position cap, vetoed
   without a thesis.

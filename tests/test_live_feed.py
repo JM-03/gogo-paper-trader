@@ -124,6 +124,18 @@ class TestLiveFeed(unittest.TestCase):
             with self.assertRaises(FeedError, msg=f"rows={bad!r}"):
                 feed.tick()
 
+    def test_malformed_payload_shapes_raise(self):
+        """F2 (judge #5): a dict payload or a list-of-dicts payload
+        must become FeedError, never a raw KeyError escaping the run
+        loop with positions open."""
+        for bad in ({"code": -1003, "msg": "banned"},
+                    [{"code": -1003, "msg": "banned"}],
+                    [[0, "1", "1", "1", "1", "1", 0], {"code": -1003}]):
+            feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0,
+                            fetcher=lambda pair, rows=bad: rows)
+            with self.assertRaises(FeedError, msg=f"rows={bad!r}"):
+                feed.tick()
+
     def test_not_replayable_while_offline_feeds_are(self):
         self.assertFalse(LiveFeed(symbol="BTC/USD").replayable)
         self.assertTrue(SeededFeed().replayable)

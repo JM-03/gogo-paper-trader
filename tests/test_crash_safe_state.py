@@ -2,7 +2,8 @@
 
 A crash mid-write must never destroy the state a restart needs:
 - kill latch fails CLOSED on an unreadable state file (never silently
-  un-latches), and falls back to the .bak copy when the primary tears;
+  un-latches), and only trusts a .bak copy that is itself tripped —
+  a stale untripped .bak must never release the latch (F1, judge #5);
 - broker state restores from .bak, and refuses to trade only when
   both copies are unusable;
 - a torn final trace line is cut on resume; a break anywhere else
@@ -74,6 +75,24 @@ class TestKillLatchFailClosed(unittest.TestCase):
             restarted = KillSwitch(tmp)
             self.assertTrue(restarted.is_tripped())
             self.assertEqual(restarted.state.reason, "test trip")
+
+    def test_bak_untripped_never_releases_latch(self):
+        """F1 (judge #5): trip -> reset -> trip leaves an UNTRIPPED
+        .bak; tearing the primary must NOT release the latch."""
+        with tempfile.TemporaryDirectory() as tmp:
+            kill = KillSwitch(tmp)
+            kill.trip("auto", "first trip", 10)
+            kill.reset("human reset", 11)
+            kill.trip("auto", "second trip", 12)
+            # The trap: the .bak now holds the reset (untripped) state.
+            bak = json.loads((Path(tmp) / "state.json.bak").read_text(
+                encoding="utf-8"))
+            self.assertFalse(bak["tripped"])
+            (Path(tmp) / "state.json").write_text('{"tripped": true, "lay',
+                                                  encoding="utf-8")
+            restarted = KillSwitch(tmp)
+            self.assertTrue(restarted.is_tripped())  # fail CLOSED, not open
+            self.assertEqual(restarted.state.layer, "corrupt-state")
 
     def test_missing_state_is_still_a_fresh_run(self):
         with tempfile.TemporaryDirectory() as tmp:

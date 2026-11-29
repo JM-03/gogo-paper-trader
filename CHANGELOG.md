@@ -2,6 +2,52 @@
 
 All notable changes to Gogo Paper Trader, newest first.
 
+## v0.2.11 — 30 Nov 2026 (judge #5: latch .bak fail-open + LiveFeed KeyError)
+
+- Judge #5 (external, prompt v029, clean clones, every number
+  re-measured) returned **FIX FIRST, 4.05/5, safety 3/4** — U53
+  verified FIXED two ways (probe worst-of-5 115.567 ms on the
+  judge's machine), Best Kill Switch awarded to Gogo over LoopLasso
+  in the visible field, top-3 confirmed — but found a BLOCKER and a
+  MAJOR in the safety core itself.
+- **F1 BLOCKER — kill latch failed OPEN via .bak (judge-reproduced).**
+  Trip -> reset -> trip leaves a stale UNTRIPPED `.bak`; corrupting
+  the primary then loaded the latch as untripped — the U49
+  fail-closed branch only fired when both copies were unusable.
+  Fix (`agent/kill.py` `_load`): the `.bak` is trusted ONLY when it
+  is itself tripped; an unreadable primary with no tripped backup
+  reads as tripped. The old restore path is preserved for a tripped
+  backup (reason preserved). Regression test
+  (`tests/test_crash_safe_state.py`): trip -> reset -> trip ->
+  corrupt primary -> still tripped, layer corrupt-state.
+- **F2 MAJOR — LiveFeed malformed payload escaped as raw KeyError.**
+  `row = rows[-1]` sat outside the guard and the parse try caught
+  `(IndexError, TypeError, ValueError)` but not `KeyError`, so a dict
+  payload (`{"code": -1003}`) or a list-of-dicts payload crashed the
+  run with open positions and no flatten — the exact failure the
+  feed docstring promised cannot happen. Fix (`agent/feed.py`
+  `_fetch`): row selection and parsing both live inside the guard,
+  `KeyError` caught, every malformed shape becomes `FeedError`.
+  Regression test (`tests/test_live_feed.py`): dict, list-of-dicts,
+  and valid-row-then-dict payloads all raise `FeedError`.
+- **F3–F6 doc sweep (judge #5 minors):** AGENT.md no longer claims
+  mock is the only mode (live mode disclosed); session circuit
+  breaker reworded to what the code does — blocks new entries
+  (policy check 5 returns a reject verdict; `close_all` is only
+  called by the kill path); ghost tool `cancel_paper_order` removed
+  from the AGENT.md allowlist; version metadata fixed
+  (`pyproject.toml` + `agent/__init__.py` 0.1.0 -> 0.2.11).
+- **F8:** the literal superseded latency numbers are gone from
+  README/SAFETY (the correction note stays, without the numbers);
+  the historical record in `docs/SELF_REVIEW.md` keeps them as
+  dated history.
+- **Tests: 2 new, suite 174 -> 176, all green.** No verified number
+  moved (example run, backtest, CSV replay, traps, gate, probe
+  range all unchanged — re-verified in the clean-clone rehearsal).
+- **Known staleness (unchanged):** the demo video (cut #6,
+  n938uaAq7QE) still shows "Ran 170 tests" on camera; the YouTube
+  description is edited to the current count instead (F7).
+
 ## v0.2.10 — 30 Nov 2026 (U53: a STOP landing mid-tick must flatten)
 
 - Judge #4 (jink judging its own build from a fresh clone, at Elgi's
