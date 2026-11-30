@@ -259,3 +259,10 @@ Fifteen VM runs: eight feed/no-edge auto-trips (1–3, 6, 7, 10, 12,
 live trades (5, 9). Box runs: live-box-1 died tick 20 (launch
 error, not detached), live-box-2 auto-tripped tick 160, live-box-3
 running.
+
+Run 15 (started ~18:03–18:07 WIB by the watchdog after run 14's
+trip): DIED tick ~90 ~18:49 WIB — VM restart #8 (host uptime 5 min
+at 18:55 check), kill untripped, $10,000 intact, trace 91 lines
+verified. Watchdog restarted run 16 (PID 2521) + dashboard serve
+(HTTP 200) at 18:54 WIB. Sixteen VM runs: 8 auto-trips, 7
+host-restart deaths (4, 5, 8, 9, 11, 13, 15), 2 with live trades.
