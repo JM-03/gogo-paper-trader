@@ -1,5 +1,15 @@
 # SAFETY.md — Gogo Paper Trader
 
+## Kill switch — summary
+
+| | |
+|---|---|
+| Layers (5) | 1. KILL file flag · 2. env `GOGO_KILL=1` · 3. dashboard POST /kill · 4. CLI `python -m agent kill` · 5. auto-trip (3 consecutive policy rejections, drawdown limit, feed failure) |
+| What the metric measures | Trip → **confirmed flat**: positions closed AND flatness verified by re-reading the broker's live position list + ledger reconciliation. Not "kill accepted". |
+| Measured latency | **34.286 ms** in the committed kill-with-positions run (`KILL-REPORT.md`); probe worst-of-5: 94.687 ms (this machine, btrfs, 30 Nov 2026), 91.417 ms (external judge #6, clean clone), 77.292 ms (competitive audit, clean clone, 30 Nov 2026), 9.859 ms (Simular Box); typical 75–91 ms on the repo disk; one 219.094 ms spike under heavy parallel load, disclosed. |
+| Latch | Latched on trip; reset requires a human reason. Fails **closed** on unreadable or corrupt state (F1, found by external judge #5, verified fixed by judge #6). |
+| Proof in one file | `KILL-REPORT.md` — run id, open positions, tick timeline, kill event, verification command. |
+
 ## What this agent can and cannot do
 
 Gogo Paper Trader is a **paper-trading** agent. It trades a
