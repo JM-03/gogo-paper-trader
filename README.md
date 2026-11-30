@@ -80,7 +80,7 @@ python -m agent traps traps/            # replay the trap pack, print verdicts
 python -m agent run --mock --kill-test  # trip the kill switch on purpose
 python -m agent score                   # resolve the journal: hit rate + calibration
 python -m agent run --feed-live         # live paper: real prices, paper money
-python -m agent gate --file proposal.json  # judge one outside proposal (never executes)
+python -m agent gate --file examples/proposal.json  # judge one outside proposal (never executes)
 python -m agent kill-latency-probe      # trip -> confirmed flat, worst of 5
 ```
 
@@ -260,7 +260,7 @@ human's spreadsheet — submits a proposal as JSON and gets APPROVED
 (possibly shrunk to the caps) or VETOED with the rule id:
 
 ```bash
-python -m agent gate --file proposal.json
+python -m agent gate --file examples/proposal.json
 python examples/external_agent.py   # 3 proposals -> the gate
 ```
 
