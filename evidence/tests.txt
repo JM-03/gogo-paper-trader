@@ -1,9 +1,23 @@
-...........................................................................gate: bad input: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
-...........................................................................................................
+.............................................................................gate: bad input: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+.......................................................................................................................
 ----------------------------------------------------------------------
-Ran 182 tests in 15.070s
+Ran 196 tests in 15.474s
 
 OK
+{
+  "approved": false,
+  "rule_id": "MISSING_THESIS",
+  "reason": "thesis or invalidation missing",
+  "size": 0.0
+}
+gate: VETOED (MISSING_THESIS) — thesis or invalidation missing
+{
+  "approved": true,
+  "rule_id": "APPROVED",
+  "reason": "all checks passed",
+  "size": 0.002
+}
+gate: APPROVED (APPROVED) — all checks passed size=0.002000
 {
   "approved": true,
   "rule_id": "APPROVED",
@@ -18,5 +32,19 @@ gate: APPROVED (APPROVED) — all checks passed size=0.002000
   "size": 0.0
 }
 gate: VETOED (MISSING_THESIS) — thesis or invalidation missing
-kill switch reset for /tmp/tmpuybpb8t2 (reason: demo done)
-demo run run-20261130-024140: cycles exhausted
+{
+  "approved": true,
+  "rule_id": "APPROVED",
+  "reason": "all checks passed",
+  "size": 0.002
+}
+gate: APPROVED (APPROVED) — all checks passed size=0.002000
+{
+  "approved": false,
+  "rule_id": "MISSING_THESIS",
+  "reason": "thesis or invalidation missing",
+  "size": 0.0
+}
+gate: VETOED (MISSING_THESIS) — thesis or invalidation missing
+kill switch reset for /tmp/tmpuxh4dan4 (reason: demo done)
+demo run run-20261130-212058: cycles exhausted
