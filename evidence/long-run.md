@@ -236,3 +236,26 @@ path: at 16:39:37 WIB it found no live run and started run 14
 ~2 min of the restart. Thirteen runs: seven feed/no-edge
 auto-trips (1–3, 6, 7, 10, 12), six host-restart deaths (4, 5,
 8, 9, 11, 13), two runs with live trades (5, 9).
+
+**Run 14 outcome (ended 30 Nov 18:03 WIB, tick 160, 0 trades):**
+auto-trip on 3 consecutive policy rejections (same no-edge pattern
+as runs 7/10/12), kill 31.258 ms, confirmed flat, $10,000 intact,
+trace 177 lines verified. The watchdog started run 15 (PID 20742)
+— alive, tick 32 @ ~18:19 WIB.
+
+**live-box-2 outcome (Simular Box, ended ~17:35 WIB, tick 160, 0 trades):**
+the PRIMARY box run auto-tripped on the same 3-rejection pattern,
+kill 2.734 ms trip → confirmed flat (the box is ~10x faster than
+the VM on the kill path, matching the probe), $10,000 intact,
+trace 177 lines verified ON THE BOX, chain intact (kill event seq
+176). Longest stable run of the day on a single host: ~1h25m of
+ticks, zero host restarts. Gap noted honestly: the trip was only
+noticed ~18:21 WIB — no watchdog covers the box yet, so it sat
+dead ~45 min. Restarted detached (setsid) as live-box-3 (PID 2454),
+tick 3 @ ~18:23 WIB, BTC 59,721, $10,000.
+
+Fifteen VM runs: eight feed/no-edge auto-trips (1–3, 6, 7, 10, 12,
+14), six host-restart deaths (4, 5, 8, 9, 11, 13), two runs with
+live trades (5, 9). Box runs: live-box-1 died tick 20 (launch
+error, not detached), live-box-2 auto-tripped tick 160, live-box-3
+running.
