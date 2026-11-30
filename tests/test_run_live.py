@@ -111,6 +111,50 @@ class TestRunLive(unittest.TestCase):
             self.assertEqual(len(kills), 1)
             self.assertIn("live feed down", kills[0]["data"]["reason"])
 
+    def test_stop_mid_fetch_aborts_at_next_venue(self):
+        """U58: a STOP pressed while the live poll is in flight ends
+        the run as a kill trip — and the fallback venue is never
+        tried after the stop is seen (without U58 the poll would
+        complete first and only the next loop-top check would trip).
+        """
+        from agent.kill import KILL_FILE
+
+        fallback_calls = {"n": 0}
+
+        def fallback(pair: str) -> list[list]:
+            fallback_calls["n"] += 1
+            return [_row(50000.0)]
+
+        config = load_config(ROOT / "config.yaml")
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "live-abort"
+
+            def primary(pair: str) -> list[list]:
+                # BTC's poll writes the KILL flag mid-fetch, as a
+                # manual STOP pressed during the live poll would.
+                (run_dir / KILL_FILE).write_text(
+                    "manual stop\n", encoding="utf-8")
+                return [_row(50000.0)]
+
+            summary = run_agent(
+                config, cycles=30, runs_dir=tmp, run_id="live-abort",
+                feed_live=True, live_fetcher=primary,
+                live_fallback_fetcher=fallback,
+                live_poll_seconds=0.0,
+            )
+            self.assertTrue(summary.kill_tripped)
+            self.assertEqual(summary.end_reason,
+                             "kill switch tripped (file)")
+            self.assertEqual(fallback_calls["n"], 0)
+            self.assertEqual(summary.trades_opened, 0)
+            kills = [
+                json.loads(line) for line in
+                (run_dir / "trace.jsonl").read_text(encoding="utf-8").splitlines()
+                if json.loads(line).get("type") == "kill"
+            ]
+            self.assertEqual(len(kills), 1)
+            self.assertEqual(kills[0]["data"]["layer"], "file")
+
     def test_fallback_keeps_run_alive_when_primary_dies(self):
         """U56: Vision dies after tick 1 but the fallback serves, so
         the run completes instead of tripping — and the trace records

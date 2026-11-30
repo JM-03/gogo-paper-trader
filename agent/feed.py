@@ -339,6 +339,20 @@ class FeedError(Exception):
     """
 
 
+class FeedAborted(Exception):
+    """Raised by LiveFeed when the kill switch trips mid-poll (U58).
+
+    Distinct from FeedError so the run loop routes it to the kill
+    path (flatten + "kill switch tripped" end reason) instead of
+    the "live feed down" path. Raised when the feed's ``abort``
+    callable reports a trip at a venue boundary — never from inside
+    a urlopen, which stdlib urllib cannot interrupt: worst case the
+    stop is seen after the one request already in flight (~10 s),
+    not after the whole poll (up to ~40 s across 2 symbols x
+    2 venues).
+    """
+
+
 @dataclass
 class LiveFeed:
     """Live paper feed: real public prices, still paper money.
@@ -360,7 +374,12 @@ class LiveFeed:
 
     Bars close every 10 ticks, exactly like the offline feeds, so
     the strategy, indicators, broker and kill switch see the same
-    bar shape whichever feed is in use. ``fetcher`` is an injectable
+    bar shape whichever feed is in use. U58: ``abort`` is a
+    zero-arg callable (the run loop passes ``kill.is_tripped``)
+    checked before each venue attempt, so a manual STOP pressed
+    mid-poll is seen at the next venue boundary — worst case one
+    in-flight request (~10 s) — instead of after the whole poll
+    (up to ~40 s across 2 symbols x 2 venues). ``fetcher`` is an injectable
     ``pair -> kline rows`` callable (tests pass a stub; the default
     hits the network). Live prices cannot be replayed after a crash:
     ``replayable`` is False, so a resumed live run restarts its bars
@@ -376,6 +395,7 @@ class LiveFeed:
     stale_after_seconds: float = 120.0
     fetcher: object = None
     fallback_fetcher: object = None
+    abort: object = None  # U58: zero-arg callable -> True when the run must stop now (kill.is_tripped)
     start_price: float = 0.0
     _price: float = field(default=0.0, init=False, repr=False)
     _tick_no: int = field(default=0, init=False, repr=False)
@@ -418,6 +438,14 @@ class LiveFeed:
         fallback = self.fallback_fetcher or _default_coinbase_fetcher
         for name, fn in (("binance-vision", primary),
                          ("coinbase", fallback)):
+            # U58: a STOP pressed while the poll is in flight is
+            # seen here, at the next venue boundary, instead of
+            # after the whole poll (up to ~40 s). is_tripped() is
+            # cheap (latched state + one file-exists check + env).
+            if self.abort is not None and self.abort():
+                raise FeedAborted(
+                    f"live feed {self.pair}: kill switch tripped mid-fetch"
+                )
             try:
                 rows = fn(self.pair)
             except Exception:  # noqa: BLE001 - any fetch failure tries the next venue

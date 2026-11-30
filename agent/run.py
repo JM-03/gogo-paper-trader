@@ -21,7 +21,7 @@ from .backtest import run_backtest
 from .broker import KillRefusedError, PaperBroker
 from .config import Config, load_config
 from .decide import compute_signal, debate, propose, volatility_state
-from .feed import CsvFeed, FeedError, FeedExhausted, LiveFeed, SeededFeed
+from .feed import CsvFeed, FeedAborted, FeedError, FeedExhausted, LiveFeed, SeededFeed
 from .firewall import screen
 from .kill import KillState, KillSwitch
 from .news import blobs_for_cycle
@@ -452,6 +452,7 @@ def run_agent(
                 symbol=sym, fetcher=live_fetcher,
                 fallback_fetcher=live_fallback_fetcher,
                 poll_seconds=live_poll_seconds,
+                abort=kill.is_tripped,  # U58: STOP mid-poll seen at the next venue boundary
             )
             for sym in symbols
         }
@@ -584,6 +585,18 @@ def run_agent(
                 reason=f"live feed down: {exc}",
                 tick=tick, prices=_last_prices(feeds))
             end_reason = "kill switch auto-tripped (live feed down)"
+            break
+        except FeedAborted:
+            # U58: a STOP landed while the live poll was in flight;
+            # the feed noticed it at the next venue boundary (worst
+            # case one in-flight request, ~10 s) instead of after
+            # the whole poll. Flatten exactly like a loop-top trip.
+            kill_report, trip_reason = _flatten_on_flag(
+                kill, broker, trace, tick, _last_prices(feeds), kill_report)
+            if trip_reason is not None:
+                end_reason = trip_reason
+            elif end_reason == "cycles exhausted":
+                end_reason = f"kill switch tripped ({kill.state.layer})"
             break
         prices = {sym: td.price for sym, td in tick_data.items()}
         price = prices[primary]

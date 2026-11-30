@@ -74,13 +74,25 @@ open paper orders:
 run `python -m agent reset --reason "..."` — and the reset itself is
 logged with the reason.
 
+**Mid-fetch (U58):** the loop-top check above is between ticks; in
+live mode a poll can block on the network for up to ~10 s per
+request. The live feed therefore takes the kill switch as an abort
+callable (`kill.is_tripped`), checked before every venue attempt, so
+a STOP pressed mid-poll is seen at the next venue boundary — worst
+case one in-flight request (~10 s), never the whole poll (up to
+~40 s across 2 symbols × 2 venues). The run then flattens exactly
+like a loop-top trip (4 tests: abort before first venue, abort
+between venues, no-abort normal fetch, run-level mid-fetch trip).
+
 **Measured, not claimed (U47):** every trip goes through one helper
 (`_trip_and_flatten` in `agent/run.py`) that records trip → confirmed
 flat in the `kill` trace event, the run summary and the backtest:
 ≈18 ms on the example run (0 positions open at the trip; the
 committed `runs/example` trace carries 17.701 ms); worst-case probe
 with the maximum 3 open positions: ≈66–70 ms typical, worst observed
-162 ms under load (worst-of-5 161.838 ms, 29 Nov 2026). Reproduce: `grep "Kill latency"
+219 ms (one run spiked to 219.094 ms under heavy parallel load,
+30 Nov 2026 — judge + live run on the same VM; re-ran at 82.399 ms
+worst the same morning). Reproduce: `grep "Kill latency"
 runs/example/summary.md` and
 `python -m agent kill-latency-probe` — the same probe as
 `scripts/measure_kill_latency.py`, now a first-class command. The probe runs on the repo

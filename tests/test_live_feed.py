@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 import unittest
 
-from agent.feed import CsvFeed, FeedError, LiveFeed, SeededFeed
+from agent.feed import CsvFeed, FeedAborted, FeedError, LiveFeed, SeededFeed
 
 
 def _row(price: float, volume: float = 10.0) -> list:
@@ -219,6 +219,35 @@ class TestLiveFeed(unittest.TestCase):
         self.assertTrue(SeededFeed().replayable)
         csv_feed = CsvFeed.__new__(CsvFeed)  # no file read: class attr only
         self.assertTrue(csv_feed.replayable)
+
+
+class TestLiveFeedAbort(unittest.TestCase):
+    """U58: a STOP pressed mid-poll is seen at the next venue boundary."""
+
+    def test_abort_before_first_venue(self):
+        primary = _RisingFetcher()
+        feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0,
+                        fetcher=primary, abort=lambda: True)
+        with self.assertRaises(FeedAborted):
+            feed.tick()
+        self.assertEqual(primary.calls, 0)
+
+    def test_abort_between_venues(self):
+        # Primary down, stop seen: the fallback must never be tried.
+        fallback = _RisingFetcher()
+        feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0,
+                        fetcher=_failing_fetcher,
+                        fallback_fetcher=fallback,
+                        abort=lambda: True)
+        with self.assertRaises(FeedAborted):
+            feed.tick()
+        self.assertEqual(fallback.calls, 0)
+
+    def test_no_abort_fetches_normally(self):
+        feed = LiveFeed(symbol="BTC/USD", poll_seconds=0.0,
+                        fetcher=_RisingFetcher(), abort=lambda: False)
+        tick = feed.tick()
+        self.assertEqual(tick.price, 50000.0)
 
 
 if __name__ == "__main__":

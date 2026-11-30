@@ -863,3 +863,34 @@ few hours of work could actually fix.
   in the wrong order (v0.2.12 written before v0.2.11 was appended);
   they are now chronological, so the latest addendum at the bottom
   is actually the latest.
+
+## Addendum — v0.2.13, 30 Nov 2026 ~10:15 WIB (U58: STOP seen mid-fetch)
+
+- Sweep 13 (angle C, kill-switch depth round 3) found a real hole in
+  v0.2.12: the kill checks sit before the fetch (loop top) and after
+  it (end-of-tick flatten), but the fetch itself — `{sym:
+  feed.tick() for sym, feed in feeds.items()}` — had no kill check
+  inside it, and LiveFeed._fetch loops Vision -> Coinbase with a
+  blocking urlopen (timeout 10 s) per venue. A manual STOP pressed
+  just as a live poll tick starts, during a dual-venue outage, was
+  not SEEN for up to ~40 s (2 symbols x 2 venues x 10 s). U52
+  (executor re-check) and U53 (end-of-tick flatten) already prevented
+  new orders and open positions after the stop was seen — but the
+  brief demands the stop "immediately" and RTS 6 demands "cancel
+  immediately", so detection delay is a real gap, not a cosmetic one.
+- Fix: LiveFeed takes an `abort` callable (the run loop passes
+  `kill.is_tripped`), checked before every venue attempt; a
+  `FeedAborted` exception (distinct from FeedError) routes the run
+  straight to `_flatten_on_flag` with the kill end reason. Worst-case
+  STOP detection in live mode: ~40 s -> one in-flight request
+  (<=10 s — stdlib urllib cannot interrupt a request already in
+  flight without threads, out of scope ~15 h to freeze).
+- 4 new tests (abort before first venue, abort between venues,
+  no-abort normal fetch, run-level mid-fetch trip with the fallback
+  never tried). Suite **182 -> 186, all green**. Re-verified on
+  v0.2.13: example run $9,997.64 / 604 lines (unchanged), backtest
+  seed 7: 17 trades, 58.8%, PF 1.93, $10,016.32 (unchanged), trap
+  pack 20/0, gate approve whole / 10x shrunk / veto (unchanged),
+  kill-latency probe worst-of-5 82.399 ms on re-run (one run spiked
+  to 219.094 ms under heavy parallel load — judge + live run on the
+  same VM; SAFETY.md worst-observed line updated to say so).
