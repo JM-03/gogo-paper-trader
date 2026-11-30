@@ -186,3 +186,16 @@ intact (`python -m agent verify` — chain intact). No real money
 at stake. Nine runs: four feed/no-edge auto-trips (1–3, 6, 7),
 four host-restart deaths (4, 5, 8, 9), two runs with live trades
 (5, 9).
+
+**Run 10 outcome (ended 30 Nov ~13:47 WIB, tick 160, 0 trades):**
+AUTO-TRIP on 3 consecutive policy rejections — the same "no
+edge" pattern as run 7 (second such trip). Last veto: BTC/USD
+EV_NEGATIVE −0.402R at tick 160. Kill: layer auto, 34.352 ms,
+confirmed_flat true, ledger_reconciled true, positions_closed
+0. Final equity $10,000, P&L $0, max DD 0.0%, 0 injections
+blocked, trace 177 lines verified intact. First run on the
+v0.2.16/U61 code (HEAD a6a5126) — the gate-as-entry-point
+change did not alter live behaviour (0 trades, same veto
+shape as run 7). Ten runs: five feed/no-edge auto-trips
+(1–3, 6, 7, 10), four host-restart deaths (4, 5, 8, 9), two
+runs with live trades (5, 9).
