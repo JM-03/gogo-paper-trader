@@ -266,3 +266,13 @@ at 18:55 check), kill untripped, $10,000 intact, trace 91 lines
 verified. Watchdog restarted run 16 (PID 2521) + dashboard serve
 (HTTP 200) at 18:54 WIB. Sixteen VM runs: 8 auto-trips, 7
 host-restart deaths (4, 5, 8, 9, 11, 13, 15), 2 with live trades.
+
+Run 16 (started 18:54 WIB by the watchdog after run 15's restart
+death): ENDED tick 136 ~20:1x WIB — DUAL feed failure (Vision +
+Coinbase both down), auto-trip layer auto, kill 24.54 ms,
+confirmed flat, ledger reconciled, $10,000 intact, 0 trades,
+trace 144 lines verified. Watchdog started run 17 (PID 19482).
+Seventeen VM runs: 9 feed/no-edge auto-trips (1–3, 6, 7, 10, 12,
+14, 16), 7 host-restart deaths (4, 5, 8, 9, 11, 13, 15), 2 runs
+with live trades (5, 9). Kill trips to date (live + kill-midpos
+demo): 10.
