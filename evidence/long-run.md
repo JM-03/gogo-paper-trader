@@ -300,3 +300,17 @@ morning. Box hibernated 21:00 WIB for credit rationing
 burn stopped. Box totals: 3 runs (box-1 died tick 20 at launch,
 box-2 trip tick 160, box-3 trip tick 270), 2 auto-trips, 0
 host-restart deaths.
+
+Run 18 (started 20:44:53 WIB, auto-started by the watchdog after
+run 17): DIED tick 175 ~22:17 WIB in VM restart #10 (uptime 9 min
+at 22:26 check; /tmp wiped, monitor publish failed on missing
+gp-pages clone — republished by hand 22:25 WIB, run 19 tick 10).
+THIRD run with live trades: tick 160 BTC short 0.0033952 @
+58,881.62; tick 170 ETH short 0.1221862 @ 1,635.98 — both still
+open at death (positions.json, closed: []), equity $9,998.83
+(-$1.17, fees + mark-to-market). Kill untripped, no end reason
+(died mid-flight, not a trip). Trace 190 lines verified, chain
+intact. Tally: 19 VM runs started; 9 auto-trips, 9 restart
+deaths, 3 with live trades (runs 5, 9, 18). Submission filed
+21:39 WIB (tally.so/r/WJzRbk, HEAD ce9519a) — live runs now feed
+the public monitor only; they no longer gate the score.
