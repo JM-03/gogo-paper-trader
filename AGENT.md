@@ -78,9 +78,15 @@ Nothing below ever calls upward.
   deterministic. It proposes a trade with size, stop and target — or
   proposes nothing. It never touches money, the broker, or the kill
   switch.
-- **Risk** (`agent/policy.py`): 12 ordered hard checks, kill first,
-  fail-closed. It approves or vetoes a proposal and nothing else. It
-  never opens a position itself.
+- **Risk** (`agent/gate.py`, the single entry point — U61): 12 ordered
+  hard checks, kill first, fail-closed. Every order in the system —
+  the live agent's, the backtest's, and any outside caller's — is
+  judged through `gate.evaluate()`, one decision function. It
+  approves or vetoes a proposal and nothing else. It never opens a
+  position itself. Every external verdict is appended to a
+  hash-chained audit log (`runs/gate-audit/trace.jsonl`) by the gate
+  itself, so a caller cannot hide a veto; the live agent's verdicts
+  live in its run trace in the same format.
 - **Executor** (`agent/broker.py`, `agent/feed.py`): the paper broker
   and the price feed. The broker's interface is the contract a real
   broker must implement to replace it — `open_position`,

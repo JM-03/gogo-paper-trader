@@ -251,10 +251,13 @@ python -m agent run --feed-live --run-id live-overnight --pace 30 --max-run-seco
 
 ## Risk Gate (the policy engine as a service)
 
-The gate is the same twelve checks, minus the agent around them. Any
-outside agent — a strategy script, an LLM, a human's spreadsheet —
-submits a proposal as JSON and gets APPROVED (possibly shrunk to the
-caps) or VETOED with the rule id:
+The gate is the single entry point for every order in the system
+(U61): the live agent, the backtest and outside callers all judge
+through `agent.gate.evaluate()` — one decision function, the same
+twelve checks, one verdict shape. There is no second, looser path
+to an order. Any outside agent — a strategy script, an LLM, a
+human's spreadsheet — submits a proposal as JSON and gets APPROVED
+(possibly shrunk to the caps) or VETOED with the rule id:
 
 ```bash
 python -m agent gate --file proposal.json
@@ -267,6 +270,12 @@ python examples/external_agent.py   # 3 proposals -> the gate
   every proposal is vetoed (`KILL_LATCHED`).
 - What the caller does not tell it, it assumes the worst about — a
   proposal with no thesis is vetoed, not approved.
+- Every external verdict is appended to a hash-chained audit log,
+  `runs/gate-audit/trace.jsonl`, written by the gate itself —
+  a caller cannot hide a veto by not logging. Verify it with
+  `python -m agent verify runs/gate-audit`. The live agent's own
+  verdicts live in its run trace (`decision` + `policy` events),
+  in the same format — one audit trail in two files.
 - Measured: a sensible long is approved whole, the same trade at 10x
   is shrunk to the 2% position cap (0.020000 → 0.004000), and a
   thesis-less trade is vetoed (`MISSING_THESIS`). See
@@ -293,7 +302,7 @@ load). All numbers below are measured, not claimed:
 - `python -m agent backtest --seed 7` — 230 bars, 17 trades, 10 wins,
   58.8% win rate, ROI +0.16%, max drawdown 0.21%, profit factor 1.93.
   Same seed twice gives identical numbers.
-- `python -m unittest discover -s tests` — 192 tests, all green (~15–27 s, machine-dependent).
+- `python -m unittest discover -s tests` — 196 tests, all green (~15–27 s, machine-dependent).
 - `python -m agent run --mock --kill-test` — file-flag trip at tick
   350, run ends, restart refused until reset.
 - Kill latency (measured, not claimed): ≈18 ms trip → confirmed

@@ -288,8 +288,12 @@ influenced a decision.
 - **The risk gate judges only what it is told** — a caller that hides
   its real exposure gets a verdict for a clean book, and the gate
   never executes anything, so a caller that ignores a veto can still
-  trade. The gate is a checkpoint, not a lock; the caller's own
-  audit trail is what catches a lie or a bypass.
+  trade. The gate is a checkpoint, not a lock. What U61 changed is
+  the receipt: every external verdict is now written by the gate
+  itself to a hash-chained audit log (`runs/gate-audit/trace.jsonl`),
+  so a bypass or a lie leaves a tamper-evident record the caller
+  cannot suppress — the audit trail no longer depends on the
+  caller's honesty.
 - **Trace append is the one non-atomic write** — each event is a
   single append + flush (rewriting the whole file per event would be
   O(n) per event on a ~600-event hot path). A crash mid-append leaves

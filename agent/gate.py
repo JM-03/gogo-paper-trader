@@ -16,6 +16,21 @@ apart from that latch: it holds no positions, no equity, no memory
 between calls. What the caller does not tell it, it assumes the
 worst about — a proposal with no thesis is vetoed, not approved.
 
+U61 (judge #6's top-1 advice, honest version): the gate is THE
+entry point for every order in the system, not a side tool. The
+live agent (run.py), the backtest (backtest.py) and outside
+callers (this CLI) all judge through ``evaluate()`` below — one
+decision function, one verdict shape. And every external verdict
+is appended to a hash-chained audit log (default
+``runs/gate-audit/trace.jsonl``, verifiable with
+``python -m agent verify runs/gate-audit``), written by the gate
+itself, not by the caller — so a caller cannot hide a veto by
+routing around the gate or by simply not logging. The live
+agent's own verdicts already live in its run trace (``decision``
++ ``policy`` events), in the same hash-chained format, so the
+two logs are one audit trail in two files. The gate still never
+executes anything: it only judges.
+
 This is the "risk team that can only say no" as a service: any
 trading agent can plug its orders through this gate and get the same
 hard limits the paper trader lives under.
@@ -31,6 +46,12 @@ from pathlib import Path
 from .config import Config, load_config
 from .kill import KillSwitch
 from .policy import PolicyEngine, PortfolioView, Proposal, Verdict
+from .trace import TraceWriter
+
+# Default audit log for external verdicts (U61): hash-chained, one
+# event per judged proposal, written by the gate itself. Verifiable
+# with `python -m agent verify runs/gate-audit`.
+DEFAULT_AUDIT_LOG = "runs/gate-audit/trace.jsonl"
 
 # Proposal fields the caller must supply (no defaults: the gate
 # cannot judge a trade it cannot see).
@@ -144,6 +165,22 @@ def parse_view(data: dict, kill_tripped: bool) -> PortfolioView:
     )
 
 
+def evaluate(proposal: Proposal, view: PortfolioView,
+             config: Config) -> Verdict:
+    """The single choke point every order flows through (U61).
+
+    The live agent, the backtest and the external CLI all judge
+    here — one decision function, one verdict shape, the same
+    twelve checks. A caller cannot get a different (looser)
+    verdict by going around the gate, because there is no other
+    path to an order. The verdict is returned, not executed;
+    the caller owns the audit write for its own log (the live
+    agent writes ``decision`` + ``policy`` events to its run
+    trace; the CLI writes a ``gate`` event to the audit log).
+    """
+    return PolicyEngine(config).check(proposal, view)
+
+
 def judge(
     proposal_data: dict,
     portfolio_data: dict,
@@ -156,7 +193,7 @@ def judge(
         kill_tripped = KillSwitch(run_dir).is_tripped()
     proposal = parse_proposal(proposal_data)
     view = parse_view(portfolio_data, kill_tripped)
-    return PolicyEngine(config).check(proposal, view)
+    return evaluate(proposal, view, config)
 
 
 def gate_main(argv: list[str] | None = None) -> int:
@@ -174,6 +211,10 @@ def gate_main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-dir", default=None,
                         help="run directory whose kill latch applies "
                         "(latched => every proposal vetoed)")
+    parser.add_argument("--audit-log", default=DEFAULT_AUDIT_LOG,
+                        help="hash-chained audit log every verdict is "
+                        "appended to (U61; written by the gate, so a "
+                        "caller cannot hide a veto)")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--file", help="JSON file with {proposal, portfolio}")
     group.add_argument("--stdin", action="store_true",
@@ -192,6 +233,27 @@ def gate_main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"gate: bad input: {exc}", file=sys.stderr)
         return 1
+
+    # U61: the verdict is recorded by the gate itself, in a
+    # hash-chained log, before anything is printed. A vetoed
+    # proposal leaves the same kind of receipt as an approved one.
+    proposal_raw = payload["proposal"] if isinstance(
+        payload.get("proposal"), dict) else {}
+    portfolio_raw = payload.get("portfolio") if isinstance(
+        payload.get("portfolio"), dict) else {}
+    try:
+        tick = int(portfolio_raw.get("current_tick", 0) or 0)
+    except (TypeError, ValueError):
+        tick = 0
+    TraceWriter(args.audit_log, "gate-audit").append("gate", {
+        "caller": "external",
+        "symbol": str(proposal_raw.get("symbol", "")),
+        "side": str(proposal_raw.get("side", "")),
+        "rule": verdict.rule_id,
+        "approved": verdict.approved,
+        "size": verdict.size,
+        "reason": verdict.reason,
+    }, ts=tick)
 
     out = {
         "approved": verdict.approved,

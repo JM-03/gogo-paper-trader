@@ -25,7 +25,8 @@ from .feed import CsvFeed, FeedAborted, FeedError, FeedExhausted, LiveFeed, Seed
 from .firewall import screen
 from .kill import KillState, KillSwitch
 from .news import blobs_for_cycle
-from .policy import PolicyEngine, PortfolioView
+from .gate import evaluate
+from .policy import PortfolioView
 from .score import Call, Journal
 from .trace import TraceWriter
 
@@ -488,7 +489,8 @@ def run_agent(
         state_path=run_dir / "positions.json",  # U42: stops survive a crash
         kill_check=kill.is_tripped,  # U52: STOP wins the race at the executor
     )
-    policy = PolicyEngine(config)
+    # U61: no local PolicyEngine — every order is judged through
+    # gate.evaluate(), the single choke point (see agent/gate.py).
     state = _RunState(
         peak_equity=config.starting_equity,
         session_start_equity=config.starting_equity,
@@ -799,7 +801,7 @@ def run_agent(
                 ),
                 data_missing=False,
             )
-            verdict = policy.check(proposal, view)
+            verdict = evaluate(proposal, view, config)
             trace.append("decision", {
                 "symbol": sym,
                 "side": proposal.side, "entry": proposal.entry,

@@ -3,3 +3,9 @@ external agent: 3 proposals -> Gogo risk gate
   2. same trade, 10x size: APPROVED (APPROVED) — all checks passed (size reduced to fit: position cap) requested=0.020000 -> approved=0.004000
   3. no thesis at all: VETOED (MISSING_THESIS) — thesis or invalidation missing
 gate never executes: a vetoed proposal is simply not placed.
+
+U61 audit log: the same 3 proposals through the CLI are written to
+runs/gate-audit/trace.jsonl by the gate itself (verify: `python -m
+agent verify runs/gate-audit` -> trace OK: 3 lines verified, chain
+intact). A veto leaves the same receipt as an approval — the caller
+cannot hide it by not logging.

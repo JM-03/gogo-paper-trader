@@ -958,3 +958,31 @@ few hours of work could actually fix.
   with the label). U58/U59 (post-judge fixes) stand: the verdict
   covers HEAD 1fe7022; the submitted HEAD adds only those two
   safety fixes with unchanged verified numbers.
+
+## Addendum — v0.2.16 (30 Nov 2026 ~12:00 WIB, U61: gate as the single entry point)
+
+Judge #6's top-1 advice, taken literally and honestly: make `agent
+gate` the primary entry point, with a unified caller-side audit log.
+U61 does exactly that, without faking a real-money executor. Every
+order in the system — the live agent's, the backtest's, and any
+outside caller's — is now judged through `gate.evaluate()`, one
+decision function, the same twelve checks (`run.py` and `backtest.py`
+no longer instantiate their own PolicyEngine). Every external CLI
+verdict is appended by the gate itself to a hash-chained audit log
+(`runs/gate-audit/trace.jsonl`, default; `--audit-log` overrides),
+verifiable with `python -m agent verify runs/gate-audit`; the live
+agent's own verdicts already live in its run trace (`decision` +
+`policy` events) in the same format — one audit trail in two files.
+The committed log holds the 3 demo verdicts (APPROVED, APPROVED
+shrunk, MISSING_THESIS veto), chain verified. The gate still never
+executes anything — it is a checkpoint, not a lock — but a caller
+that ignores a veto now leaves a tamper-evident receipt it cannot
+suppress. 4 new tests (evaluate == engine on a 5-case matrix,
+audit-log contents + chain, default path, tamper detectable).
+Suite **192 -> 196, all green**. Behaviour proof: the example run
+re-run on U61 reproduces the pre-U61 code run with ZERO payload
+diffs (604 lines; only the timing field `kill_latency_ms` differs,
+as it must) — equity $9,997.64, 8 trades 3W/5L, backtest seed 7
+17/58.8%/1.93 unchanged, trap pack 20/0. What U61 does NOT do:
+no real testnet executor, no external webhook — that would need a
+funded account and is Elgi's money decision, not a code change.

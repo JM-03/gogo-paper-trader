@@ -16,7 +16,8 @@ from .broker import PaperBroker
 from .config import Config
 from .decide import compute_signal, debate, propose
 from .feed import SeededFeed
-from .policy import PolicyEngine, PortfolioView
+from .gate import evaluate
+from .policy import PortfolioView
 
 # Bars used to warm up indicators before the test segment starts.
 LOOKBACK_BARS = 30
@@ -62,7 +63,8 @@ def run_backtest(config: Config, total_bars: int = 200) -> BacktestResult:
         fee_bps=config.fee_bps,
         slippage_atr=config.slippage_atr,
     )
-    policy = PolicyEngine(config)
+    # U61: no local PolicyEngine — every order is judged through
+    # gate.evaluate(), the single choke point (see agent/gate.py).
     embargo = _embargo()
     peak = config.starting_equity
     max_dd = 0.0
@@ -167,7 +169,7 @@ def run_backtest(config: Config, total_bars: int = 200) -> BacktestResult:
             ),
             data_missing=False,
         )
-        verdict = policy.check(proposal, view)
+        verdict = evaluate(proposal, view, config)
         if not verdict.approved:
             continue
         broker.open_position(

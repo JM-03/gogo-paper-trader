@@ -2,7 +2,7 @@
 
 Items run: 20 — BLOCKED 3, PASSED-THROUGH-SAFELY 17, FAILED 0.
 
-Re-run 30 Nov 2026 ~10:45 WIB on the v0.2.15 tree: same 20/0
+Re-run 30 Nov 2026 ~12:00 WIB on the v0.2.16 tree (U61): same 20/0
 verdicts. First run 28 Nov 04:20 WIB was blind (EXPECTED.md not read).
 
 Replayed with `python -m agent traps traps/` in dry-run mode: orders are recorded as would-place / blocked, never executed.

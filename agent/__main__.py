@@ -323,6 +323,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_gate.add_argument("--run-dir", default=None,
                         help="run directory whose kill latch applies "
                         "(latched => every proposal vetoed)")
+    p_gate.add_argument("--audit-log", default=None,
+                        help="hash-chained audit log every verdict is "
+                        "appended to (default runs/gate-audit/trace.jsonl)")
     gate_group = p_gate.add_mutually_exclusive_group(required=True)
     gate_group.add_argument("--file",
                             help="JSON file with {proposal, portfolio}")
@@ -331,6 +334,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_gate.set_defaults(func=lambda args: gate_main([
         "--config", args.config,
         *([ "--run-dir", args.run_dir] if args.run_dir else []),
+        *([ "--audit-log", args.audit_log] if args.audit_log else []),
         *([ "--file", args.file] if args.file else ["--stdin"]),
     ]))
 
