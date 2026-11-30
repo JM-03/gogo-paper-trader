@@ -284,9 +284,9 @@ python examples/external_agent.py   # 3 proposals -> the gate
 ## Judge-run rehearsal
 
 Rehearsed from a clean clone (see `runs/example/` for the trace).
-Re-measured 30 Nov 2026 ~10:43 WIB from a fresh clone of the pushed repo
-(code commit `23c813b`, v0.2.15): clone 2.6 s, venv 5.6 s, pip install
-4.8 s, 192 tests green in 17.1 s, first run 0.2 s — **~13 s from clone
+Re-measured 30 Nov 2026 ~12:15 WIB from a fresh clone of the pushed repo
+(code commit `becf5e3`, v0.2.16): clone 1.9 s, venv 4.0 s, pip install
+3.7 s, 196 tests green in 15.3 s, first run 0.3 s — **~10 s from clone
 to first run** (test suite excluded; it varies ~15–27 s with machine
 load). All numbers below are measured, not claimed:
 
