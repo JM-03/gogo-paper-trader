@@ -289,3 +289,14 @@ Eighteen VM runs: 9 feed/no-edge auto-trips (1–3, 6, 7, 10, 12,
 14, 16), 8 host-restart deaths (4, 5, 8, 9, 11, 13, 15, 17), 2 runs
 with live trades (5, 9). Kill trips to date (live + kill-midpos
 demo): 10.
+
+Simular Box live-box-3 (started 18:22 WIB, host utama): ENDED tick
+270 ~21:00 WIB — AUTO-TRIP on 3 consecutive policy rejections,
+kill layer auto, equity $9,999.98, 0 positions open. Longest
+single-host run of the day (~2 h 40 m, zero host restarts).
+Trace stays on the box (hibernated) — copy back + verify in the
+morning. Box hibernated 21:00 WIB for credit rationing
+(op HJHFFJOUWR57M5O52AHZK7HCCS), state=hibernated verified,
+burn stopped. Box totals: 3 runs (box-1 died tick 20 at launch,
+box-2 trip tick 160, box-3 trip tick 270), 2 auto-trips, 0
+host-restart deaths.
