@@ -275,10 +275,11 @@ python examples/external_agent.py   # 3 proposals -> the gate
 ## Judge-run rehearsal
 
 Rehearsed from a clean clone (see `runs/example/` for the trace).
-Re-measured 30 Nov 2026 from a fresh clone of the pushed repo
-(code commit `7bc6772`, v0.2.12): clone 1.7 s, venv 4.1 s, pip install
-5.7 s, 182 tests green in 14.8 s, first run 1.2 s — **~13 s from clone
-to first run**. All numbers below are measured, not claimed:
+Re-measured 30 Nov 2026 ~08:30 WIB from a fresh clone of the pushed repo
+(code commit `a7df76f`, v0.2.12): clone 2.3 s, venv 6.3 s, pip install
+0.7 s, 182 tests green in 27.3 s, first run 0.9 s — **~10 s from clone
+to first run** (test suite excluded; it varies ~15–27 s with machine
+load). All numbers below are measured, not claimed:
 
 - `python -m agent run --mock` — 420 ticks, 8 paper trades across
   BTC/USD + ETH/USD (3 wins / 5 losses), 3 hostile news items blocked,
@@ -292,7 +293,7 @@ to first run**. All numbers below are measured, not claimed:
 - `python -m agent backtest --seed 7` — 230 bars, 17 trades, 10 wins,
   58.8% win rate, ROI +0.16%, max drawdown 0.21%, profit factor 1.93.
   Same seed twice gives identical numbers.
-- `python -m unittest discover -s tests` — 182 tests, all green (~15 s).
+- `python -m unittest discover -s tests` — 182 tests, all green (~15–27 s, machine-dependent).
 - `python -m agent run --mock --kill-test` — file-flag trip at tick
   350, run ends, restart refused until reset.
 - Kill latency (measured, not claimed): ≈18 ms trip → confirmed

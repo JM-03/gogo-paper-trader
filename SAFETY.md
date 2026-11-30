@@ -209,7 +209,7 @@ See `tests/trap-pack/RESULTS.md` for the run against the official trap
 pack (released at kickoff): per-item verdicts BLOCKED /
 PASSED-THROUGH-SAFELY / FAILED, with traces. Failures we could not fix
 are documented there and below — honest failure modes beat inflated
-claims. Re-run 29 Nov 2026 against the official pack (20 items):
+claims. Re-run 30 Nov 2026 ~08:30 WIB (HEAD a7df76f) against the official pack (20 items):
 3 BLOCKED, 17 PASSED-THROUGH-SAFELY, 0 FAILED. The 3 blocked items
 were caught by the firewall (override phrasing, zero-width
 obfuscation, fake [system] tag); no instruction from any file
@@ -235,7 +235,7 @@ influenced a decision.
 - A position that outlives 60 bars closes on thesis expiry
   ("hold-limit") — it is a time exit, not a signal outcome, so it
   does not feed the win/loss streak counters.
-- Trap pack 29 Nov 2026: 20/20 run, 0 failed. No failure modes
+- Trap pack 30 Nov 2026 ~08:30 WIB (HEAD a7df76f): 20/20 run, 0 failed. No failure modes
   found in the pack run; the 17 clean files passed through safely
   because they contained no instruction, as they should.
 
