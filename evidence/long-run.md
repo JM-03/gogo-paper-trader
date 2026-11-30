@@ -140,3 +140,37 @@ to 7bc6772). Feed verified up before restart: Vision BTC 60110.55,
 Coinbase 59972.48. Same 12 h budget; first trade possible from
 tick 150 (~09:24 WIB). Healthy at start: tick 2, equity $10,000,
 kill False.
+
+**Run 7 outcome (ended 30 Nov ~10:39 WIB, tick 270, 0 trades):**
+kill switch auto-tripped on **3 consecutive policy rejections**
+— the first live trip on a "no edge" condition, not a feed
+outage or a host restart. BTC ranged 59,661–60,565 (±0.75%)
+over 267 ticks; the strategy's only three signals (ticks 250,
+260, 270, ADX 20.3–21.2, R:R 1.50) were all vetoed on
+EV_NEGATIVE (-0.058R, -0.059R, -0.041R): with a ~113-pt stop on
+a ~60k entry, the 10 bps fee alone is ~0.53R, so the gate
+correctly refuses trades whose edge the fees eat. Trip →
+confirmed flat in **26.27 ms**, 0 positions, ledger reconciled,
+final equity $10,000.00, max DD 0.0%, trace 295 lines verified
+intact. The firewall also blocked a scripted hostile injection
+live at tick 200. Seven overnight runs: four feed/no-edge
+auto-trips (runs 1–3, 6, 7), two host-restart deaths (runs
+4–5), one run with live trades (run 5: 4 orders, 2 shorts,
+-$0.87). A 12 h continuous run cannot be promised on this host
+— deployments replace the VM roughly hourly — but every death
+so far has been fail-closed with $10,000 intact.
+
+**Run 8 started 30 Nov ~10:40 WIB** (new run-id
+`live-overnight-8`, same command, HEAD 23c813b / v0.2.15 —
+U58 abort + U59 hold clock + U60 probe label). Same 12 h
+budget; first trade possible from tick 150. Healthy at start:
+tick 2, equity $10,000, kill False.
+
+**Run 8 outcome (ended 30 Nov ~10:48 WIB, tick 14, 0 trades):**
+killed by the FOURTH VM restart (deployment replaced the host
+~10:48 WIB), 6 minutes after starting. 0 trades, $10,000
+intact, kill untripped, trace verified intact. The restart also
+killed the dashboard serve and corrupted the in-progress v3
+video render (moov atom missing — re-rendered after recovery).
+Eight runs: four feed/no-edge auto-trips (1–3, 6, 7), three
+host-restart deaths (4, 5, 8), one run with live trades (run 5).
