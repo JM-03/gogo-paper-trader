@@ -92,7 +92,11 @@ committed `runs/example` trace carries 17.701 ms); worst-case probe
 with the maximum 3 open positions: ≈66–70 ms typical, worst observed
 219 ms (one run spiked to 219.094 ms under heavy parallel load,
 30 Nov 2026 — judge + live run on the same VM; re-ran at 82.399 ms
-worst the same morning). Reproduce: `grep "Kill latency"
+worst the same morning). The probe prints the filesystem it
+measured on (U60, judge #6): `filesystem: btrfs (/home/hatch)`
+on the author's VM — a 1.854 ms number from a tmpfs-backed
+sandbox is the same probe on a different disk, not a different
+kill switch. Reproduce: `grep "Kill latency"
 runs/example/summary.md` and
 `python -m agent kill-latency-probe` — the same probe as
 `scripts/measure_kill_latency.py`, now a first-class command. The probe runs on the repo

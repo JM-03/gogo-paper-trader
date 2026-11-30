@@ -16,7 +16,11 @@ The temp dir MUST live on the same filesystem as runs/ (the repo
 disk), not /tmp: /tmp is a tmpfs where fsync is nearly free, and a
 probe there measures ~1 ms while the real on-disk trip costs an
 order of magnitude more. Measuring on tmpfs was the old probe's
-flaw — it understated the real number.
+flaw — it understated the real number. U60 (judge #6): the probe
+prints the filesystem it measured on (type + mount point, from
+/proc/mounts), so a 1.854 ms number from a tmpfs-backed sandbox
+and an 88 ms number from a disk can never be mistaken for each
+other.
 """
 
 from __future__ import annotations
@@ -30,6 +34,37 @@ from .run import _trip_and_flatten
 from .trace import TraceWriter
 
 TRIPS = 5
+
+
+def filesystem_label(path: Path, mounts_text: str | None = None) -> str:
+    """Which filesystem ``path`` sits on, e.g. ``"tmpfs (/tmp)"``.
+
+    U60: the kill-latency number is disk-dependent (two fsyncs), so
+    the probe must say which disk it measured on. Reads
+    /proc/mounts (Linux) and returns the longest matching mount's
+    ``"<fstype> (<mountpoint>)"``; ``mounts_text`` is a test seam
+    for synthetic mount tables. Returns ``"unknown ..."`` instead
+    of raising when the table cannot be read.
+    """
+    if mounts_text is None:
+        try:
+            mounts_text = Path("/proc/mounts").read_text(encoding="utf-8")
+        except OSError:
+            return "unknown (could not read /proc/mounts)"
+    target = path.resolve()
+    best_mount = ""
+    best_fstype = ""
+    for line in mounts_text.splitlines():
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        mountpoint, fstype = parts[1].replace("\\040", " "), parts[2]
+        if mountpoint == str(target) or Path(mountpoint) in target.parents:
+            if len(mountpoint) >= len(best_mount):
+                best_mount, best_fstype = mountpoint, fstype
+    if not best_mount:
+        return "unknown (no matching mount)"
+    return f"{best_fstype} ({best_mount})"
 
 
 def one_trip(repo_root: Path | None = None) -> float:
@@ -70,6 +105,8 @@ def measure_kill_latency(trips: int = TRIPS) -> list[float]:
 
 
 def main() -> int:
+    repo_root = Path(__file__).resolve().parents[1]
+    print(f"filesystem: {filesystem_label(repo_root)}")
     latencies = measure_kill_latency()
     for i, ms in enumerate(latencies, start=1):
         print(f"trip {i}: {ms:.3f} ms (3 positions closed, flat confirmed)")

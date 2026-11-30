@@ -927,3 +927,34 @@ few hours of work could actually fix.
   stale-feed detection is a documented Known Failure Mode; a
   detector risks false-tripping a healthy run, and the gain does
   not justify it ~14 h to freeze).
+
+## Addendum — v0.2.15, 30 Nov 2026 ~10:45 WIB (judge #6 verdict + U60)
+
+- **Judge #6 (external, Antigravity via Gemini CLI, prompt v031,
+  clean clone, HEAD 1fe7022): SUBMIT AS-IS, weighted 4.15/5,
+  safety 4/4.** Autonomy 4.5, Usefulness 3.5, Reliability 4.5,
+  Engineering 4.5, Demo 3.5 (neutral — video/monitor UNVERIFIED
+  in the headless sandbox, YouTube bot-wall + monitor outside the
+  network allowlist). Every prior blocker/major verified FIXED
+  experimentally: U53 (KILL mid-2-positions -> both closed,
+  confirmed_flat, ledger reconciled), F1 (.bak fail-closed),
+  F2 (malformed payload -> FeedError), U56 (Vision -> Coinbase
+  failover, live prices cross-checked vs independent curl),
+  U57 (doc grep clean). **Best Kill Switch awarded to Gogo over
+  LoopLasso again; top-3 confirmed, #2 of 3 visible, behind
+  Bill-Shock.** Verdict: 4.15/5 (judge #5: 4.05/5, safety 3/4).
+  Full report: goal hidden_files/JUDGE6_REPORT.md. Two minors
+  left: (1) probe measured 1.854 ms on the judge's tmpfs-backed
+  sandbox with no filesystem label; (2) has_bear_case tautology,
+  already honestly documented in README, no change.
+- **U60 (the one actionable minor):** the probe now prints the
+  filesystem it measured on — `filesystem: btrfs (/home/hatch)`
+  on this VM — from /proc/mounts (stdlib only). 5 new tests
+  (synthetic mount tables + live read). Suite **187 -> 192, all
+  green**. Re-verified on v0.2.15: example run $9,997.64 / 604
+  lines (unchanged), backtest seed 7: 17 trades, 58.8%, PF 1.93,
+  $10,016.32 (unchanged), trap pack 20/0, probe worst-of-5
+  91.417 ms on btrfs (evidence/kill-latency-probe.txt regenerated
+  with the label). U58/U59 (post-judge fixes) stand: the verdict
+  covers HEAD 1fe7022; the submitted HEAD adds only those two
+  safety fixes with unchanged verified numbers.

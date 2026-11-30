@@ -1,6 +1,7 @@
-trip 1: 96.967 ms (3 positions closed, flat confirmed)
-trip 2: 69.267 ms (3 positions closed, flat confirmed)
-trip 3: 73.083 ms (3 positions closed, flat confirmed)
-trip 4: 71.886 ms (3 positions closed, flat confirmed)
-trip 5: 78.523 ms (3 positions closed, flat confirmed)
-worst of 5: 96.967 ms
+filesystem: btrfs (/home/hatch)
+trip 1: 82.959 ms (3 positions closed, flat confirmed)
+trip 2: 91.417 ms (3 positions closed, flat confirmed)
+trip 3: 77.807 ms (3 positions closed, flat confirmed)
+trip 4: 81.726 ms (3 positions closed, flat confirmed)
+trip 5: 75.220 ms (3 positions closed, flat confirmed)
+worst of 5: 91.417 ms
