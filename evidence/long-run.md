@@ -314,3 +314,16 @@ intact. Tally: 19 VM runs started; 9 auto-trips, 9 restart
 deaths, 3 with live trades (runs 5, 9, 18). Submission filed
 21:39 WIB (tally.so/r/WJzRbk, HEAD ce9519a) — live runs now feed
 the public monitor only; they no longer gate the score.
+
+Run 19 (started ~22:19 WIB by the watchdog after run 18): DIED
+tick 242 ~00:28 WIB in VM restart #11 (uptime 5 min at 00:33
+check; /tmp wiped again — monitor cron self-healed the gp-pages
+clone and published run 20 tick 4). FOURTH run with live trades
+and the FIRST with CLOSED WINNING trades: tick 150 opened BTC
+long 0.0034 @ 58,833.50 + ETH long 0.122547 @ 1,632.61; tick 214
+BTC closed at target @ 59,066.81 (+$0.59); tick 218 ETH closed
+at target @ 1,640.77 (+$0.80); realised +$1.39, equity
+$10,000.99 (+$0.99 after fees), flat at death, kill untripped.
+Trace 275 lines verified, chain intact. Tally: 20 VM runs
+started; 9 auto-trips, 10 restart deaths, 4 with live trades
+(runs 5, 9, 18, 19), 1 with closed wins (run 19).
