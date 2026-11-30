@@ -327,3 +327,20 @@ $10,000.99 (+$0.99 after fees), flat at death, kill untripped.
 Trace 275 lines verified, chain intact. Tally: 20 VM runs
 started; 9 auto-trips, 10 restart deaths, 4 with live trades
 (runs 5, 9, 18, 19), 1 with closed wins (run 19).
+
+Run 20 (started ~00:29 WIB by the watchdog, the LAST VM run):
+ENDED tick 160 ~01:54 WIB — AUTO-TRIP on 3 consecutive policy
+rejections, kill layer auto, 27.238 ms trip → confirmed flat
+(0 closed, 0 failed), equity $10,000, 0 trades, trace 177 lines
+verified, chain intact (kill event seq 176). No positions.json in
+the run dir — no trade was ever opened, so the broker never wrote
+one; the outcome is fully established by trace + summary + state.
+VM restart #12 followed ~02:23 WIB (uptime 2 min at 02:25 check)
+with nothing live to kill; the dashboard serve is back UP (HTTP
+200) after the restart — the 01:26 watchdog fix (post-freeze serve
+check) proven working in production. No new VM run will start
+(freeze passed). The VM live feed is over: 20 runs, 10 auto-trips,
+10 restart deaths, 4 with live trades (5, 9, 18, 19), 1 with closed
+wins (19, +$1.39). Kill trips to date (live + kill-midpos): 11.
+The public monitor now holds run 20's final state until the box
+blocks start tonight 19:00 WIB.
