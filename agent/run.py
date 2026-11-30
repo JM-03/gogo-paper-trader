@@ -184,21 +184,37 @@ def _hold_limit_closes(
     trace: TraceWriter,
     config: Config,
     tick: int,
+    prices: dict[str, float] | None = None,
 ) -> list:
     """Close positions that outlived ``max_hold_bars`` (U44).
 
-    Bars held = closed bars since the position opened (bars close
-    every 10 ticks, and fills only happen on a bar close, so
-    ``opened_tick // 10`` is the bar index at entry). The close is a
-    reduce-only order at the current price, reason "hold-limit", and
-    the thesis is marked expired in the trace.
+    Bars held = 10-tick windows since the position opened. Fills
+    only happen on a bar close, so ``opened_tick`` is always a
+    multiple of 10 and this counts exactly the closed bars since
+    entry — the same number the old ``len(bars) - opened_tick // 10``
+    gave. U59: the count is from ``tick``, not from the feed's bar
+    list, because the tick is restored on resume while a live
+    feed's bars restart empty (replayable=False) — the old form
+    went negative after a live restart and the hold limit never
+    fired again (a position opened at tick 150, dead at 192,
+    resumed, needed 75 NEW bars instead of 60 total). The close is
+    a reduce-only order at the current price, reason "hold-limit",
+    and the thesis is marked expired in the trace. U59: the price
+    is the current tick price (``prices``), not the last closed
+    bar's close — on a fresh live resume there is no closed bar
+    yet, and the old fallback (the entry price) would have closed
+    a stale position at P&L 0.
     """
     closed = []
     for pos in list(broker.positions):
-        bars_held = len(feeds[pos.symbol].bars) - pos.opened_tick // 10
+        bars_held = (tick - pos.opened_tick) // 10
         if bars_held <= config.max_hold_bars:
             continue
-        price = feeds[pos.symbol].bars[-1].close if feeds[pos.symbol].bars else pos.entry
+        price = (prices or {}).get(pos.symbol)
+        if price is None:
+            # No current price supplied (direct test calls): keep the
+            # old behaviour — last closed bar, else the entry price.
+            price = feeds[pos.symbol].bars[-1].close if feeds[pos.symbol].bars else pos.entry
         trade = broker.close_position(pos, price, tick, "hold-limit")
         closed.append(trade)
         trace.append("fill", {
@@ -647,7 +663,7 @@ def run_agent(
         # thesis has expired. Counted as exits, not as wins/losses by
         # themselves; P&L decides that, as with stops and targets.
         exit_trades.extend(
-            _hold_limit_closes(feeds, broker, trace, config, tick)
+            _hold_limit_closes(feeds, broker, trace, config, tick, prices)
         )
         for trade in exit_trades:
             if trade.reason == "hold-limit":

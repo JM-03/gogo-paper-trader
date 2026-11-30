@@ -894,3 +894,36 @@ few hours of work could actually fix.
   kill-latency probe worst-of-5 82.399 ms on re-run (one run spiked
   to 219.094 ms under heavy parallel load — judge + live run on the
   same VM; SAFETY.md worst-observed line updated to say so).
+
+## Addendum — v0.2.14, 30 Nov 2026 ~10:35 WIB (U59: hold clock survives a live restart)
+
+- Sweep 14 (angle D, reliability traps round 3) verified the live
+  run 7 story first: tick 256, 0 trades, $10,000 — NOT a bug. BTC
+  ranged 59,661–60,565 (±0.75%) over 267 ticks; the two signals the
+  strategy did generate (ticks 250/260, ADX 20.5/21.2, R:R 1.50)
+  were vetoed by the policy on EV_NEGATIVE (-0.058R): with a 113-pt
+  stop on a ~60k entry, the 10 bps fee alone is 0.53R, so the gate
+  correctly refuses a trade whose edge the fees eat. The firewall
+  also blocked a scripted hostile injection live at tick 200.
+- The real find: `_hold_limit_closes` counted bars held as
+  `len(feeds.bars) - opened_tick // 10`. On a live resume the tick
+  is restored but the bars restart empty (replayable=False), so the
+  count went NEGATIVE and the 60-bar hold limit never fired again
+  (a position opened tick 150, dead 192, resumed, needed 75 NEW
+  bars instead of 60 total). Run 5 died exactly that way (2 shorts
+  open). Fix: count from the tick — `(tick - opened_tick) // 10` —
+  exactly equivalent in normal operation (fills only happen on bar
+  closes, so opened_tick is always a multiple of 10), correct on
+  resume. The hold-limit close is now priced at the current tick
+  price, not the last closed bar — on a fresh live resume there is
+  no closed bar yet, and the old fallback (the entry price) would
+  have closed a stale position at P&L 0.
+- 1 new test (resume shape: empty bars, opened tick 150, tick 800
+  -> 65 bars held, closes at the current price). Suite **186 -> 187,
+  all green**. Re-verified on v0.2.14: example run $9,997.64 / 604
+  lines (unchanged), backtest seed 7: 17 trades, 58.8%, PF 1.93,
+  $10,016.32 (unchanged), trap pack 20/0, probe worst-of-5 88.382 ms.
+  Rejected this sweep: frozen-price detection (no external
+  stale-feed detection is a documented Known Failure Mode; a
+  detector risks false-tripping a healthy run, and the gain does
+  not justify it ~14 h to freeze).

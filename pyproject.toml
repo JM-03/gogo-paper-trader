@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gogo-paper-trader"
-version = "0.2.13"
+version = "0.2.14"
 description = "Autonomous paper-trading agent with a five-layer latched kill switch and a hash-chained audit trail."
 readme = "README.md"
 license = { text = "MIT" }

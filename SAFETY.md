@@ -133,7 +133,11 @@ any bar after a position opened that touches its stop or target closes
 it at the persisted stop/target price, logged as a recovered fill.
 (A live feed has no past to replay, so a resumed live run restarts
 its bars from the next fresh poll; its persisted positions still
-survive and their stops/targets are enforced on the new bars.)
+survive and their stops/targets are enforced on the new bars. U59:
+the 60-bar hold clock is counted from the restored tick, not from
+the restarted bar list — otherwise it went negative on a live
+resume and the hold limit never fired again; the hold-limit close
+itself is priced at the current tick price, not the entry price.)
 The trace is append-only and hash-chained, so the restart continues
 the same chain — verified end to end in `tests/test_broker_persistence.py`
 (crash at tick 200 with 2 positions open; the restarted run reproduced
