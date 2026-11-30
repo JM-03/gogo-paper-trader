@@ -117,3 +117,26 @@ to 7bc6772). Feed verified up before restart: Vision BTC 58807.32,
 Coinbase 58894.40. Same 12 h budget; first trade possible from
 tick 150 (~07:22 WIB). Healthy at start: tick 2, equity $10,000,
 kill False.
+
+**Run 6 outcome (ended 30 Nov ~07:12 WIB, tick 130, 0 trades):**
+kill switch auto-tripped on a DUAL feed failure — "live feed
+BTCUSDT: primary and fallback both failed". Trip → confirmed
+flat in 36.556 ms, 0 positions, ledger reconciled, final equity
+$10,000.00, trace 138 lines verified intact. The U56 fallback
+DID work live first: 10 of 130 ticks were served by Coinbase
+(119 by Vision) — the run survived 10 Vision failures and only
+died when both venues failed at once. Feeds were back up within
+minutes (Vision BTC 60110.55 / Coinbase 59972.48 at ~08:08 WIB),
+so this reads as a transient dual outage (or a host-egress
+blip), not a code bug. A third VM restart followed ~08:04 WIB
+(uptime 4 min) — run 6 was already dead, so it killed only the
+dashboard and /tmp again. Six overnight runs: three feed-down
+auto-trips (runs 1–3, 6), two host-restart deaths (runs 4–5),
+one run with live trades (run 5: 4 orders, 2 shorts, -$0.87).
+
+**Run 7 started 30 Nov ~08:09 WIB** (new run-id
+`live-overnight-7`, same command, HEAD 09d8701 — code identical
+to 7bc6772). Feed verified up before restart: Vision BTC 60110.55,
+Coinbase 59972.48. Same 12 h budget; first trade possible from
+tick 150 (~09:24 WIB). Healthy at start: tick 2, equity $10,000,
+kill False.
