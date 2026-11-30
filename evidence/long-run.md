@@ -199,3 +199,13 @@ change did not alter live behaviour (0 trades, same veto
 shape as run 7). Ten runs: five feed/no-edge auto-trips
 (1–3, 6, 7, 10), four host-restart deaths (4, 5, 8, 9), two
 runs with live trades (5, 9).
+
+**Run 11 outcome (ended 30 Nov ~14:12 WIB, tick 19, 0 trades):**
+killed by the SIXTH VM restart (deployment replaced the host,
+uptime 3 min at 14:15 WIB), 11 minutes after starting. 0
+trades, $10,000 intact, kill untripped, trace 20 lines verified
+intact. The restart also wiped /tmp/gp-pages; the monitor cron
+self-healed (re-clone + git identity) and published the final
+tick 19 state (commit 49a7214). Eleven runs: five feed/no-edge
+auto-trips (1–3, 6, 7, 10), five host-restart deaths (4, 5, 8,
+9, 11), two runs with live trades (5, 9).
