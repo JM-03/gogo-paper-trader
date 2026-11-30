@@ -1,6 +1,6 @@
 # Self-judge scorecard — Gogo Paper Trader
 
-> **Current status (30 Nov 2026 ~02:40 WIB, v0.2.12): 4.05/5
+> **Current status (30 Nov 2026 ~08:30 WIB, v0.2.12, HEAD 1fe7022): 4.05/5
 > (judge #5, external, clean clones) + safety bonus 3/4, 182 tests
 > green, trap pack 20/20, U53 verified FIXED, F1/F2 (judge #5's
 > blocker + major) fixed with regression tests, U56 live-feed
@@ -752,30 +752,6 @@ judges missed:
   re-cut deferred, code + test only. Full verdict:
   `hidden_files/JUDGE4_VERDICT.md` (goal workspace, not in repo).
 
-# Addendum v0.2.12 — 30 Nov 2026 ~02:40 WIB (U56: LiveFeed fallback)
-
-Elgi's order, 02:31 WIB: "loo execute semua.. upgrade maksimal
-to top 1" — execute ALL the remaining upgrades (fallback feed,
-restart run 4, video re-cut, judge #6). The trigger was run 3
-dying at tick 125 on the third Binance Vision outage of the night
-(36.812 ms fail-closed, $10,000 intact, 0 trades) — three
-overnight runs, three feed deaths, zero live trades. The
-single-endpoint dependence was the one remaining weakness that a
-few hours of work could actually fix.
-
-- LiveFeed now polls Binance Vision first, Coinbase Exchange 1m
-  candles second; first well-formed row wins; both down ->
-  FeedError (fail closed, unchanged). Tick records `source`;
-  `fallback_uses` counts switches; primary recovers on next poll.
-- 5 new tests; the 5 older failure tests stub the fallback as
-  failing so they still assert "all venues down". Live-checked
-  against real endpoints (Vision 60,420.62 / Coinbase 60,298.38).
-- Docs: "one public endpoint" -> "two public endpoints with
-  automatic failover" (README, SAFETY, AGENT). Suite 176 -> 182
-  (5 feed tests + 1 run-level test).
-- Example run, backtest, CSV replay and trap pack numbers are
-  unchanged (no strategy or policy code touched).
-
 # Addendum v0.2.11 — 30 Nov 2026 ~01:45 WIB (judge #5)
 
 Judge #5 (external, prompt v029, clean clones, every number
@@ -807,3 +783,83 @@ BLOCKER and a MAJOR in the safety core itself — both fixed here:
   the gap but Bill-Shock's verified real-money savings still lead.
   That is a structural gap, not a fixable bug in the remaining
   hours — the play is Best Kill Switch + podium, honestly stated.
+
+# Addendum v0.2.12 — 30 Nov 2026 ~02:40 WIB (U56: LiveFeed fallback)
+
+Elgi's order, 02:31 WIB: "loo execute semua.. upgrade maksimal
+to top 1" — execute ALL the remaining upgrades (fallback feed,
+restart run 4, video re-cut, judge #6). The trigger was run 3
+dying at tick 125 on the third Binance Vision outage of the night
+(36.812 ms fail-closed, $10,000 intact, 0 trades) — three
+overnight runs, three feed deaths, zero live trades. The
+single-endpoint dependence was the one remaining weakness that a
+few hours of work could actually fix.
+
+- LiveFeed now polls Binance Vision first, Coinbase Exchange 1m
+  candles second; first well-formed row wins; both down ->
+  FeedError (fail closed, unchanged). Tick records `source`;
+  `fallback_uses` counts switches; primary recovers on next poll.
+- 5 new tests; the 5 older failure tests stub the fallback as
+  failing so they still assert "all venues down". Live-checked
+  against real endpoints (Vision 60,420.62 / Coinbase 60,298.38).
+- Docs: "one public endpoint" -> "two public endpoints with
+  automatic failover" (README, SAFETY, AGENT). Suite 176 -> 182
+  (5 feed tests + 1 run-level test).
+- Example run, backtest, CSV replay and trap pack numbers are
+  unchanged (no strategy or policy code touched).
+
+
+
+## Addendum — 30 Nov 2026 ~08:25 WIB (runs 4–7, U57, video #7 live)
+
+- **Run 4** died tick 133 ~03:52 WIB on the first host VM restart
+  (uptime 26 min), 0 trades, $10,000 intact, trace 140 lines
+  verified intact. **Run 5 made the FIRST live trades:** tick 150
+  BTC short @ 59,414.93 + ETH short @ 1,638.62, 2 more ETH shorts
+  (ticks 170/180); died tick 192 ~06:02 WIB in a second VM restart
+  holding 2 paper shorts, equity $9,999.13, kill untripped, trace
+  219 lines verified. **Run 6** died tick 130 ~07:12 WIB on a DUAL
+  feed failure ("primary and fallback both failed") — auto-trip
+  36.556 ms, confirmed flat, $10,000 intact, 0 trades; the U56
+  fallback had already served 10 ticks from Coinbase (119 Vision)
+  before the dual failure. A third VM restart followed ~08:04 WIB.
+  **Run 7** started ~08:09 WIB, tick 2, $10,000, healthy; first
+  trade possible tick 150 (~09:24 WIB).
+- **U57 (judge-material refresh):** a review pass found judge-facing
+  materials contradicting the build — one answer sheet said "one
+  instrument" and "the LLM only narrates" while the agent trades
+  BTC+ETH with NO LLM anywhere. All answers fixed, README rehearsal
+  re-measured on a fresh clone (~13 s clone-to-first-run). The build
+  itself was never wrong; the words about it were.
+- **Video re-cut #7 LANDED 30 Nov ~08:25 WIB:**
+  https://www.youtube.com/watch?v=QEleG330v48 (unlisted, 115 s, proof
+  card "Ran 182 tests in 14.850s / OK", English captions Published,
+  description "182 tests all green", chapter "01:19 Proof — 182
+  tests"). Honest note: spoken narration says "one hundred
+  eighty-one tests" (TTS artifact) while the card says 182. Old cut
+  n938uaAq7QE is now a fallback.
+- Score stands: **4.05/5 (judge #5) + safety 3/4** — no new verdict
+  yet; judge #6 running. The overnight story is now the honest one:
+  6 runs, 3 feed-down auto-trips, 2 host-restart deaths, 1 run with
+  live trades — $10,000 intact every time, and a 12 h continuous run
+  cannot be promised on this host (VM replaced roughly hourly).
+
+## Addendum — freeze alignment, 30 Nov 2026 ~08:30 WIB
+
+- Verification battery re-run on HEAD a7df76f (code byte-identical
+  at HEAD 1fe7022; the commit in between is docs-only): suite
+  **182 tests, all green**; trap pack **20 items, 0 FAILED**; fresh
+  example run $9,997.64 / 604 lines verified; backtest seed 7:
+  17 trades, 58.8%, PF 1.93, $10,016.32; gate demo approve whole /
+  10x shrunk to cap / veto MISSING_THESIS; kill-latency probe
+  worst-of-5 81.702 ms (inside the documented 17–162 ms range).
+- Fresh-clone rehearsal re-measured on HEAD a7df76f: clone 2.3 s,
+  venv 6.3 s, pip install 0.7 s, 182 tests green in 27.3 s, first
+  run 0.9 s — ~10 s from clone to first run (test suite excluded;
+  it varies ~15–27 s with machine load). README "Judge-run
+  rehearsal", SAFETY trap-pack lines and the trap-pack RESULTS.md
+  re-dated to this run.
+- **Ordering fix (this file):** the v0.2.11 and v0.2.12 addenda were
+  in the wrong order (v0.2.12 written before v0.2.11 was appended);
+  they are now chronological, so the latest addendum at the bottom
+  is actually the latest.
