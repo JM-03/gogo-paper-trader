@@ -225,3 +225,14 @@ the cron worker's own job-body text and reported "alive" for
 started by a hand-test of the fixed script. Twelve runs: seven
 feed/no-edge auto-trips (1–3, 6, 7, 10, 12), five host-restart
 deaths (4, 5, 8, 9, 11), two runs with live trades (5, 9).
+
+**Run 13 outcome (ended 30 Nov ~16:37 WIB, tick 48, 0 trades):**
+killed by the SEVENTH VM restart (deployment replaced the host,
+uptime 3 min at 16:40 WIB), 26 minutes after starting. 0
+trades, $10,000 intact, kill untripped, trace 51 lines verified
+intact. The FIXED watchdog proved itself end-to-end on the cron
+path: at 16:39:37 WIB it found no live run and started run 14
+(PID 2013) + restarted the dashboard serve (HTTP 200) within
+~2 min of the restart. Thirteen runs: seven feed/no-edge
+auto-trips (1–3, 6, 7, 10, 12), six host-restart deaths (4, 5,
+8, 9, 11, 13), two runs with live trades (5, 9).
