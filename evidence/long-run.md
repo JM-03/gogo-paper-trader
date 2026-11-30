@@ -174,3 +174,15 @@ killed the dashboard serve and corrupted the in-progress v3
 video render (moov atom missing — re-rendered after recovery).
 Eight runs: four feed/no-edge auto-trips (1–3, 6, 7), three
 host-restart deaths (4, 5, 8), one run with live trades (run 5).
+
+**Run 9 outcome (ended 30 Nov ~12:15 WIB, tick 162, 1 trade):**
+killed by the FIFTH VM restart (deployment replaced the host,
+uptime 8 min at 12:22 WIB). First trade of the run: tick 160,
+ETH/USD long 0.1188785 @ 1,682.758 (ADX 57.8, R:R 1.50, win_prob
+0.65, policy APPROVED, stop 1,678.708, target 1,687.913) —
+the run's only trade. At death it held that 1 paper position
+open, equity $9,999.68, kill untripped, trace 176 lines verified
+intact (`python -m agent verify` — chain intact). No real money
+at stake. Nine runs: four feed/no-edge auto-trips (1–3, 6, 7),
+four host-restart deaths (4, 5, 8, 9), two runs with live trades
+(5, 9).
