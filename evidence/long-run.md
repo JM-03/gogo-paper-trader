@@ -276,3 +276,16 @@ Seventeen VM runs: 9 feed/no-edge auto-trips (1–3, 6, 7, 10, 12,
 14, 16), 7 host-restart deaths (4, 5, 8, 9, 11, 13, 15), 2 runs
 with live trades (5, 9). Kill trips to date (live + kill-midpos
 demo): 10.
+
+Run 17 (started ~20:1x WIB by the watchdog after run 16's dual-feed
+auto-trip): DIED tick 51 ~20:41 WIB — VM restart #9 (uptime 12 min
+at the 20:53 check; the same restart killed the judge #7 launch
+exec mid-flight), 0 trades, $10,000 intact, kill untripped, trace
+54 lines verified, chain intact. Last tick was served by Coinbase
+(Vision failing at that moment — fallback working as designed).
+Watchdog started run 18 at 20:44:53 WIB + restarted the dashboard
+serve (HTTP 200).
+Eighteen VM runs: 9 feed/no-edge auto-trips (1–3, 6, 7, 10, 12,
+14, 16), 8 host-restart deaths (4, 5, 8, 9, 11, 13, 15, 17), 2 runs
+with live trades (5, 9). Kill trips to date (live + kill-midpos
+demo): 10.
