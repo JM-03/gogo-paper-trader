@@ -209,3 +209,19 @@ self-healed (re-clone + git identity) and published the final
 tick 19 state (commit 49a7214). Eleven runs: five feed/no-edge
 auto-trips (1–3, 6, 7, 10), five host-restart deaths (4, 5, 8,
 9, 11), two runs with live trades (5, 9).
+
+**Run 12 outcome (ended 30 Nov ~15:43 WIB, tick 160, 0 trades):**
+AUTO-TRIP on 3 consecutive policy rejections (same no-edge
+pattern as runs 7 and 10; last veto BTC/USD EV_NEGATIVE
+−0.074R). Kill: layer auto, 30.178 ms, confirmed_flat true,
+ledger_reconciled true, positions_closed 0; final equity
+$10,000, P&L $0, max DD 0.0%, 0 trades, trace 177 lines
+verified intact. Second run on U61 code — live behaviour
+unchanged (0 trades, same veto shape as run 10). Note: the run
+watchdog FAILED to start run 13 — its pgrep pattern matched
+the cron worker's own job-body text and reported "alive" for
+~20 min after the trip; fixed the same day (tight argv pattern
++ numbered run-id check + WIB freeze clock) and run 13 was
+started by a hand-test of the fixed script. Twelve runs: seven
+feed/no-edge auto-trips (1–3, 6, 7, 10, 12), five host-restart
+deaths (4, 5, 8, 9, 11), two runs with live trades (5, 9).
