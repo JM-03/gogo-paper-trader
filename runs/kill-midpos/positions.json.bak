@@ -1,0 +1,65 @@
+{
+  "cash": 9998.989220890837,
+  "last_tick": 152,
+  "positions": [
+    {
+      "symbol": "ETH/USD",
+      "side": "long",
+      "size": 0.06926993378015806,
+      "entry": 2892.7741348011436,
+      "stop": 2832.0695821121353,
+      "target": 2970.034474587154,
+      "opened_tick": 150,
+      "risk_dollars": 4.205000344921722,
+      "status": "open"
+    }
+  ],
+  "fills": [
+    {
+      "tick": 150,
+      "symbol": "BTC/USD",
+      "side": "short",
+      "size": 0.004402567340932639,
+      "price": 45334.72787577415,
+      "fee": 0.19958919235595182,
+      "kind": "open",
+      "idempotency_key": "BTC/USD:short:0.004402567340932639:45428.03880374764:150",
+      "replay": false
+    },
+    {
+      "tick": 150,
+      "symbol": "ETH/USD",
+      "side": "long",
+      "size": 0.06926993378015806,
+      "price": 2892.7741348011436,
+      "fee": 0.20038227275862924,
+      "kind": "open",
+      "idempotency_key": "ETH/USD:long:0.06926993378015806:2887.255539102143:150",
+      "replay": false
+    },
+    {
+      "tick": 152,
+      "symbol": "BTC/USD",
+      "side": "short",
+      "size": 0.004402567340932639,
+      "price": 45428.03880374764,
+      "fee": 0.2,
+      "kind": "kill-exit",
+      "idempotency_key": "",
+      "replay": false
+    }
+  ],
+  "closed": [
+    {
+      "symbol": "BTC/USD",
+      "side": "short",
+      "size": 0.004402567340932639,
+      "entry": 45334.72787577415,
+      "exit": 45428.03880374764,
+      "pnl": -0.6108076440481846,
+      "reason": "kill-exit",
+      "opened_tick": 150,
+      "closed_tick": 152
+    }
+  ]
+}

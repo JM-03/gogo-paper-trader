@@ -1,0 +1,15 @@
+{
+  "run_id": "kill-midpos",
+  "tick": 152,
+  "price": 45428.03880374764,
+  "ts": 1795961856.917269,
+  "equity": 9998.41,
+  "peak": 10000.0,
+  "pnl": -1.59,
+  "positions": [],
+  "trades_opened": 2,
+  "blocked_injections": 0,
+  "kill_tripped": true,
+  "kill_layer": "file",
+  "kill_reason": "KILL flag present"
+}

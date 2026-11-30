@@ -5,7 +5,9 @@ __pycache__/
 runs/*
 !runs/example/
 !runs/gate-audit/
+!runs/kill-midpos/
 KILL
+!runs/kill-midpos/KILL
 .DS_Store
 *.log
 *.pid
