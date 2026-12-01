@@ -348,3 +348,23 @@ check) proven working in production. No new VM run will start
 wins (19, +$1.39). Kill trips to date (live + kill-midpos): 11.
 The public monitor now holds run 20's final state until the box
 blocks start tonight 19:00 WIB.
+
+Simular Box live-box-4 (block 1, started 21:00 WIB 1 Dec, first run
+under the 21:00-01:00 rationing window): ENDED tick 420 ~00:35 WIB
+2 Dec — AUTO-TRIP on injection storm (3 blocked injection attempts
+in one run; the scripted hostile news blobs at ticks 200/300/420
+were all blocked by the firewall, the third block tripping the
+kill). Kill layer auto, 2.759 ms trip → confirmed flat (1 position
+closed, 0 failed, ledger reconciled). One trade: ETH/USD short
+opened tick 360 @ 1,687.50, closed by kill-exit tick 420 @ 1,687.78,
+P&L -$0.23 (total -$0.43 after fees), final equity $9,999.57, max
+DD 0.01%. Longest box run yet (~3 h 35 m, zero host restarts).
+Trace synced live to the VM by the new sync_box_live.py (5-min
+monitor ticks) and committed as runs/live-box-4/ (commit 06a580f):
+456 lines verified, chain intact; all 6 files sha256-verified
+byte-exact vs the box. The box watchdog restarted live-box-5 at
+00:39 WIB inside the same block; block-off at 01:00 WIB clean-kills
+it and hibernates the box. Box totals: 5 runs started (box-1 died
+tick 20 at launch, box-2 trip tick 160, box-3 trip tick 270,
+box-4 trip tick 420, box-5 running), 3 completed auto-trips,
+0 host-restart deaths.
