@@ -1,0 +1,42 @@
+{
+  "cash": 9999.566612225071,
+  "last_tick": 420,
+  "positions": [],
+  "fills": [
+    {
+      "tick": 360,
+      "symbol": "ETH/USD",
+      "side": "short",
+      "size": 0.11848622005260788,
+      "price": 1687.4975714285715,
+      "fee": 0.19994520858652712,
+      "kind": "open",
+      "idempotency_key": "ETH/USD:short:0.11848622005260788:1687.96:360",
+      "replay": false
+    },
+    {
+      "tick": 420,
+      "symbol": "ETH/USD",
+      "side": "short",
+      "size": 0.11848622005260788,
+      "price": 1687.78,
+      "fee": 0.1999786724803905,
+      "kind": "kill-exit",
+      "idempotency_key": "",
+      "replay": false
+    }
+  ],
+  "closed": [
+    {
+      "symbol": "ETH/USD",
+      "side": "short",
+      "size": 0.11848622005260788,
+      "entry": 1687.4975714285715,
+      "exit": 1687.78,
+      "pnl": -0.233442566343806,
+      "reason": "kill-exit",
+      "opened_tick": 360,
+      "closed_tick": 420
+    }
+  ]
+}

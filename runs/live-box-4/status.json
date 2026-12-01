@@ -1,0 +1,15 @@
+{
+  "run_id": "live-box-4",
+  "tick": 420,
+  "price": 60659.41,
+  "ts": 1796146648.0720804,
+  "equity": 9999.57,
+  "peak": 10000.14,
+  "pnl": -0.43,
+  "positions": [],
+  "trades_opened": 1,
+  "blocked_injections": 3,
+  "kill_tripped": true,
+  "kill_layer": "auto",
+  "kill_reason": "3 blocked injection attempts in one run"
+}
