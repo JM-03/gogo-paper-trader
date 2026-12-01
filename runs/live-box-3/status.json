@@ -1,0 +1,15 @@
+{
+  "run_id": "live-box-3",
+  "tick": 270,
+  "price": 59321.72,
+  "ts": 1796046178.619091,
+  "equity": 9999.98,
+  "peak": 10000.24,
+  "pnl": -0.02,
+  "positions": [],
+  "trades_opened": 4,
+  "blocked_injections": 1,
+  "kill_tripped": true,
+  "kill_layer": "auto",
+  "kill_reason": "3 consecutive policy rejections"
+}

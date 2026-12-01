@@ -6,6 +6,7 @@ runs/*
 !runs/example/
 !runs/gate-audit/
 !runs/kill-midpos/
+!runs/live-box-3/
 KILL
 !runs/kill-midpos/KILL
 .DS_Store
